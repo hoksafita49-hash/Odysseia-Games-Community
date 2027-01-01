@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
-import { friendPorts } from "../src/friend.js";
+import { friendPorts, sevenFriendPorts } from "../src/friend.js";
 
 const mock = vi.hoisted(() => ({
   files: new Map<string, string>(),
@@ -87,4 +87,26 @@ it("正式服区域默认拒绝，仅接受本服同应用的绑定和有效开�
   expect(ports.entryRevision?.()).toBeNull();
   mock.files.set(mode, "open:new");
   expect(ports.entryRevision?.()).toBe("open:new");
+});
+
+it("七款独立入口仅追加五人和八人模式，沿用同一服务器及区域授权，不改变六款目录", () => {
+  const ports = sevenFriendPorts();
+  const six = friendPorts();
+  expect([...ports.enabledGames].sort()).toEqual([
+    "d1",
+    "fh5",
+    "fh8",
+    "fog",
+    "fuse",
+    "m1",
+    "m2",
+    "x1",
+  ]);
+  expect([...six.enabledGames]).toHaveLength(6);
+  expect(ports.panelDirectory).toBe(six.panelDirectory);
+  expect(ports.guildId).toBe(six.guildId);
+  expect(ports.applicationId).toBe(six.applicationId);
+  expect(ports.origin).toBe(six.origin);
+  expect(ports.allowsGuild("20")).toBe(false);
+  expect(ports.recruitAllowed?.("99")).toBe(false);
 });

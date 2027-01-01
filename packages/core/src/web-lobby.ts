@@ -1,5 +1,5 @@
 /** 网页大厅只传本人可见的摘要。玩家键、邀请键及观战键仅在其对应范围内可用。 */
-export type WebLobbyGame = "x1" | "d1" | "m1" | "m2" | "fuse" | "fog";
+export type WebLobbyGame = "x1" | "d1" | "m1" | "m2" | "fuse" | "fog" | "fh5" | "fh8";
 export type WebLobbyMode = "friends" | "public" | "mixed";
 export type WebInviteVia = "web" | "channel" | "dm";
 

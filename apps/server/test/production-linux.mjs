@@ -16,13 +16,14 @@ const service = "odysseia-production";
 let username, home, serviceUser;
 const names = ["clientSecret", "sessionSecret", "postgresPassword", "redisPassword"];
 let calls, abort, changed;
+let entryName;
 const port = 3061;
 const runtime = { getuid: () => 1001 };
 const listeners = new Map();
 async function launch(...args) {
-  runtime.argv = ["node", "apps/server/production-linux.mjs", ...args];
+  runtime.argv = ["node", `apps/server/${entryName}`, ...args];
   runtime.env = { CREDENTIALS_DIRECTORY: "synthetic", PORT: "3051", NODE_ENV: "development" };
-  await production();
+  await (entryName === "production-linux.mjs" ? production() : seven());
   assert.deepEqual(runtime.env, { CREDENTIALS_DIRECTORY: "synthetic" });
   return runtime.exitCode;
 }
@@ -45,11 +46,13 @@ globalThis[key] = {
   },
   script: () =>
     changed === "其他目录"
-      ? `${home}/odysseia/other/apps/server/production-linux.mjs`
-      : `${home}/odysseia/production/releases/candidate/apps/server/production-linux.mjs`,
+      ? `${home}/odysseia/other/apps/server/${entryName}`
+      : `${home}/odysseia/production/releases/candidate/apps/server/${entryName}`,
   userInfo: () => ({ username: changed === "用户" ? "other" : username, homedir: home }),
   realpathSync(path) {
-    assert.equal(path, `${home}/odysseia/production/current/apps/server/production-linux.mjs`);
+    if (path === runtime.argv[1] && entryName === "production-seven-linux.mjs")
+      return changed === "入口" ? "other" : globalThis[key].script();
+    assert.equal(path, `${home}/odysseia/production/current/apps/server/${entryName}`);
     return changed === "版本" ? "other" : globalThis[key].script();
   },
   writeSync(fd, text) {
@@ -74,6 +77,10 @@ globalThis[key] = {
       new Promise((resolve) => abort.signal.addEventListener("abort", resolve, { once: true })),
     );
     runtime.exitCode = 0;
+  },
+  async startSeven(...args) {
+    calls.push("七款");
+    return this.start(...args);
   },
   async start(params, stopIngress, ...extra) {
     calls.push(extra);
@@ -137,7 +144,8 @@ const replacements = {
   "node:http": "export const get=f.get",
   "node:diagnostics_channel": "export const channel=f.channel",
   "@odysseia/bot/linux-runtime": "export const run=f.run",
-  "./dist/community.js": "export const startSixFriends=f.start",
+  "./dist/community.js":
+    "export const startSixFriends=f.start, startSevenFriends=(...args)=>f.startSeven(...args)",
 };
 const hook = registerHooks({
   resolve(name, ctx, next) {
@@ -154,7 +162,9 @@ after(() => {
   delete globalThis[key];
 });
 const { production } = await import(entry.href);
+const { production: seven } = await import("../production-seven-linux.mjs");
 beforeEach(() => {
+  entryName = "production-linux.mjs";
   abort = new AbortController();
   calls = [];
   changed = undefined;
@@ -293,4 +303,25 @@ test("恢复存在未确认席位时仅报告隔离桌数，其余桌正常服�
   assert.equal(calls.filter((v) => v === "ROOMS_ISOLATED 3\n").length, 1);
   assert.ok(calls.includes("READY\n"));
   assert.ok(!listeners.has("odysseia.rooms.isolated"));
+});
+
+test("七款入口核对 current 及实际入口，读取四项凭据后执行同一健康检查及排空", async () => {
+  entryName = "production-seven-linux.mjs";
+  changed = "入口";
+  assert.equal(await launch(), 1);
+  assert.deepEqual(calls, [service, "FAILED\n"]);
+  calls.length = 0;
+  changed = undefined;
+  assert.equal(await launch(), 0);
+  assert.deepEqual(calls, [
+    service,
+    ...names,
+    "七款",
+    [],
+    "/health",
+    "/ready",
+    "/api/v1/session",
+    "READY\n",
+    "停止",
+  ]);
 });

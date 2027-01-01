@@ -15,6 +15,7 @@
     "@odysseia/database": "workspace:*",
     "vitest": "5.1.2",
     "socket.io-client": "4.8.4",
+    "@odysseia/fenghuo-sanguo": "workspace:*",
     "@odysseia/game-sdk": "workspace:*",
     "@odysseia/bluff-deck": "workspace:*",
     "@odysseia/bomb-party": "workspace:*",

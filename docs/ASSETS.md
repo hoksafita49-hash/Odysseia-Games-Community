@@ -65,3 +65,7 @@ node scripts/screenshots.mjs --check
 [截图脚本](../scripts/screenshots.mjs)在内存中打包[演示入口](../scripts/art/gallery.mjs)，只用本地页面和合成样本。大厅展示示例人数，四款棋桌与牌桌采用 [TableDemo](../apps/web/test/TableDemo.vue) 场景，炸弹猫和骗子酒馆取本地引擎生成的本人视图。无需登录、开服或连接 Discord。
 
 截图检查会实际点击或触控控件，检查四种视口的页面边界和选择状态，并在六款游戏中验证手机横竖屏切换、转回与撤选。它不比较像素或写入截图。运行 `node scripts/screenshots.mjs --write` 可更新 [14 张界面截图](images/)，文件名中的 `desktop` 表示 1440 × 900，`mobile` 表示 390 × 844。另两种视口 844 × 390 和 320 × 568 只用于检查。
+
+## 烽火三国
+
+[独立试玩](FENGHUO.md)使用项目提供并授权按 AGPL-3.0-only 分发的 [101 张 WebP 插画](../apps/web/src/fenghuo/art/)与[图鉴文案](../games/fenghuo-sanguo/src/catalog.ts)。其中 H 为 48 名武将，C 为 43 种牌面，R 为 4 种身份，S 为 5 个战场，B 为牌背。它们独立存放，不由六款游戏的绘图脚本生成。

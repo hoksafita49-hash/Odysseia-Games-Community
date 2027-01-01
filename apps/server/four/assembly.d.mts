@@ -19,3 +19,4 @@ export function assembleFour(options: {
   loadFreeEngine(game: Game): unknown;
 }): Promise<{ factory: FreeFactory }>;
 export const assembleSix: typeof assembleFour;
+export const assembleSeven: typeof assembleFour;

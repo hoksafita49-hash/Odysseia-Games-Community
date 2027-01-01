@@ -6,7 +6,7 @@ import { deliverBatch } from "./delivery.js";
 import { type Rest, record } from "./discord-rest.js";
 import type { PublishInvite } from "./invitation-cleanup.js";
 import type { Authorization, BotPorts, Entry, GameCode } from "./live-types.js";
-import { invitees } from "./lobby.js";
+import { games, invitees, matchesGame } from "./lobby.js";
 import { currentRoles, memberProof as proveView } from "./proof.js";
 import type { recruitment } from "./recruitment.js";
 import { isTeamId } from "./team-panels.js";
@@ -216,6 +216,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
           state.status === "ok" &&
           state.teamId === teamId &&
           state.game === game &&
+          matchesGame(state, game) &&
           state.hostId === actorId &&
           state.recruitVersion === input.recruitVersion &&
           !state.started &&
@@ -239,7 +240,8 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
     if (
       (delivery !== "dm" && !("via" in input && delivery === "channel")) ||
       input.guildId !== guildId ||
-      !invitees(targets) ||
+      ("game" in input && !ports.enabledGames.includes(input.game)) ||
+      !invitees(targets, "game" in input ? games[input.game][2] - 1 : 1) ||
       targets.includes(actorId) ||
       targets.includes(applicationId) ||
       offers.some((t) => typeof t.inviteId !== "string" || !/^[\w-]{22}$/.test(t.inviteId)) ||
@@ -275,6 +277,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         !state.game ||
         ("game" in input && input.game !== state.game) ||
         !ports.enabledGames.includes(state.game) ||
+        !matchesGame(state, state.game) ||
         !Array.isArray(features) ||
         !features.includes("friends") ||
         (delivery === "dm" && !features.includes("dm")) ||
@@ -290,7 +293,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       confirmed.push({ targetId, inviteId, expiresAt });
       result = state;
     }
-    if (!result) return "denied";
+    if (!result?.game) return "denied";
     const permitted = async () => {
       if (!open(signal, revision) || (await ports.authorize(sender.auth)) !== true) return false;
       for (const auth of recipients) if ((await ports.authorize(auth)) !== true) return false;
@@ -315,7 +318,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       },
       rest,
       sender.entry,
-      { op: "inviteMany", delivery, targetIds: targets },
+      { op: "inviteMany", game: result.game, delivery, targetIds: targets },
       { ...result, invitations: confirmed },
       interactionId,
       signal,
@@ -349,6 +352,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
     return sent === (delivery === "channel" ? 1 : targets.length) ? "sent" : "unconfirmed";
   }
   return {
+    enabledGames: ports.enabledGames,
     getVisibleAreas: (actorId: string, signal: AbortSignal) =>
       getVisibleAreas(actorId, signal).catch(() => []),
     memberProof: (actorId: string, channelId: string, signal: AbortSignal) =>

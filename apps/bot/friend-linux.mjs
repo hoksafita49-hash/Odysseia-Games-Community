@@ -10,16 +10,20 @@ export function botTask(args) {
     return { service: "odysseia-bot-refresh-production", action: "refresh" };
 }
 
-if (import.meta.main) {
+export function sevenBot() {
+  return launch(true);
+}
+
+async function launch(seven) {
   const task = botTask(process.argv.slice(2));
   if (!task) process.exitCode = 1;
   else {
     const { run } = await import("./linux-runtime.mjs");
     await run(task.service, async (read, signal, stopped) => {
       const { createGuildBot, BotConfigurationError } = await import("./dist/live.js");
-      const { friendPorts } = await import("./dist/friend.js");
+      const friend = await import("./dist/friend.js");
       signal.throwIfAborted();
-      const ports = friendPorts();
+      const ports = seven ? friend.sevenFriendPorts() : friend.friendPorts();
       const token = read("botToken");
       if (task.action === "refresh") {
         const { discordRest } = await import("./dist/discord-rest.js");
@@ -73,3 +77,5 @@ if (import.meta.main) {
     });
   }
 }
+
+if (import.meta.main) await launch(false);

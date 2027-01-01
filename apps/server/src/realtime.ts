@@ -51,6 +51,8 @@ type Runtime = Pick<
   ): Promise<Outcome>;
   schedulePulse?(onError: () => void): void;
   directory?(online: () => number, allowWatch?: boolean): PrivateDirectory;
+  identityAlive?(owner: string, roomId: string, gameId: string): boolean;
+  identitySpeech?(owner: string, roomId: string, gameId: string): boolean;
   onWatchChange?(roomId: string): void;
   assertRestored?(): number;
   view(owner: string): Published | null;
@@ -112,6 +114,7 @@ export function mountRooms<S>(
   free?: FreeFactory,
 ) {
   const boundFour = !!free && consumeFourBinding(free, config, services, adapter);
+  if (services.catalog === "seven" && !boundFour) throw Error("七款仅允许已绑定的专用宿主");
   if (free && !boundFour) {
     if (
       provided ||
@@ -134,11 +137,15 @@ export function mountRooms<S>(
   const discord = services.discord;
   let directory: PrivateDirectory | undefined;
   let club: ReturnType<typeof clubChannels> | undefined;
+  function hasSix(socket: Socket) {
+    const catalog = socket.handshake.auth?.catalog;
+    return catalog === "six" || (services.catalog === "seven" && catalog === "seven");
+  }
   function canWatch(link: Link) {
     return (
       !!discord &&
       !link.originalGame &&
-      link.socket.handshake.auth?.catalog === "six" &&
+      hasSix(link.socket) &&
       link.socket.handshake.auth?.publicView === 1 &&
       directory?.features.includes("watch") === true
     );
@@ -146,6 +153,7 @@ export function mountRooms<S>(
   function observe(link: Link, ticket: WatchTicket) {
     if (
       !canWatch(link) ||
+      !canDisplay(link.socket, ticket.game) ||
       !connectedLink(link) ||
       !authorized(link) ||
       adapter?.qualified?.(link.cookie) === false ||
@@ -173,7 +181,9 @@ export function mountRooms<S>(
   }
   // 目录能力只决定网页能展示什么。身份、入席和开局资格仍由原服务校验。
   function canDisplay(socket: Socket, game: unknown) {
-    return socket.handshake.auth?.catalog === "six" || (game !== "fuse" && game !== "fog");
+    if (game === "fh5" || game === "fh8")
+      return services.catalog === "seven" && socket.handshake.auth?.catalog === "seven";
+    return hasSix(socket) || (game !== "fuse" && game !== "fog");
   }
   function compatible(socket: Socket, view: Published | null) {
     if (!view || !free) return view;
@@ -183,7 +193,7 @@ export function mountRooms<S>(
     return current;
   }
   function canAttach(socket: Socket, owner: string) {
-    if (!free || socket.handshake.auth?.catalog === "six") return true;
+    if (!free || (hasSix(socket) && services.catalog !== "seven")) return true;
     const view = rooms?.view(owner);
     return (
       canDisplay(socket, view?.game) &&
@@ -247,11 +257,16 @@ export function mountRooms<S>(
           return false;
         const same = () => current() && connectedLink(link) && link.cookie === cookie;
         if (!same()) return false;
-        if (link.socket.handshake.auth?.catalog !== "six") {
+        if (!hasSix(link.socket)) {
           const seat = directory.seat(grant.player.id);
           if (!seat || !canDisplay(link.socket, seat.game)) return false;
         }
-        const t = await discord.entry.take(digest, grant.discordId, canWatch(link));
+        const t = await discord.entry.take(
+          digest,
+          grant.discordId,
+          canWatch(link),
+          (game: string) => canDisplay(link.socket, game),
+        );
         if (!t || !canDisplay(link.socket, t.game)) return false;
         const allowed = () => same() && discord.entry.valid(t, grant.discordId);
         if (!allowed()) return false;
@@ -453,11 +468,11 @@ export function mountRooms<S>(
         directory = runtime.directory(
           () =>
             [...links.values()].filter((link) => connectedLink(link) && authorized(link)).length,
-          services.catalog === "six",
+          services.catalog === "six" || services.catalog === "seven",
         );
         stopDiscord = await discord.listen(directory);
         if (
-          services.catalog === "six" &&
+          (services.catalog === "six" || services.catalog === "seven") &&
           services.entryStore &&
           typeof directory.onLobby === "function"
         )
@@ -664,7 +679,12 @@ export function mountRooms<S>(
         if (old || link.originalGame) club?.forget(id);
         links.set(id, link);
         if (old) drop(old, "takeover");
-        if (club && discord && !link.originalGame && socket.handshake.auth?.catalog === "six") {
+        if (
+          club &&
+          discord &&
+          !link.originalGame &&
+          socket.handshake.auth?.catalog === services.catalog
+        ) {
           const valid = () =>
             !closing &&
             !link.originalGame &&
@@ -749,8 +769,11 @@ export function mountRooms<S>(
             replayed = true;
           };
           const kind = input && typeof input === "object" && "type" in input ? input.type : null;
-          if (free && kind === "sync" && socket.handshake.auth?.catalog !== "six")
-            current.launchOnly = true;
+          if (free && (kind === "sync" || kind === "create" || kind === "change")) {
+            if (!hasSix(socket)) current.launchOnly = true;
+            else if (services.catalog === "seven" && socket.handshake.auth?.catalog === "six")
+              current.sixOnly = true;
+          }
           if (kind === "sync" && receipt !== undefined) {
             if (!link.originalGame) current.receipt = receipt;
             receipt = undefined;

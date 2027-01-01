@@ -8,7 +8,7 @@ import { postCommand, slash } from "./guild-commands.js";
 import { createReplayGuard } from "./interactions.js";
 import { invitationCleanup } from "./invitation-cleanup.js";
 import type { Authorization, BotPorts, ComponentData, Intent, Message } from "./live-types.js";
-import { decodeLobby, invitees } from "./lobby.js";
+import { decodeLobby, games, hasFenghuo, invitees, isFenghuo, matchesGame } from "./lobby.js";
 import { deferPrivate } from "./messages.js";
 import { panelBinding } from "./panel-binding.js";
 import { postButton } from "./post-interactions.js";
@@ -66,7 +66,7 @@ function chosen(rows: readonly unknown[], button: string, actor: string) {
         !Array.isArray(selector.default_values) ||
         typeof selector.max_values !== "number" ||
         !Number.isInteger(selector.max_values) ||
-        selector.max_values > 4
+        selector.max_values > games.fh8[2] - 1
       )
         continue;
       const selection = selector.default_values.map((item: unknown) =>
@@ -109,7 +109,7 @@ function component(
       if (
         typeof item.max_values !== "number" ||
         !Number.isInteger(item.max_values) ||
-        item.max_values > 4 ||
+        item.max_values > games.fh8[2] - 1 ||
         !invitees(values, item.max_values) ||
         values.includes(actor) ||
         !record(data.resolved)
@@ -166,7 +166,8 @@ function cleanIntent(intent: Intent | null | undefined, input: ComponentData): I
     ...(intent.op === "game" && intent.preview ? { preview: intent.preview } : {}),
     ...(intent.op === "team" &&
     intent.view === "disband" &&
-    input.custom_id === `og:team:teamDisband:${intent.teamId}`
+    input.custom_id ===
+      `og:team:teamDisband:${intent.teamId}${isFenghuo(intent.game) ? `:${intent.game}` : ""}`
       ? { view: "disband" as const }
       : {}),
     ...(intent.teamId ? { teamId: intent.teamId } : {}),
@@ -235,7 +236,9 @@ export function liveInteractions<Result>(
     )
       return;
     const direct =
-      event.guild_id === undefined && ports.cards ? directInvite(event, app) : undefined;
+      event.guild_id === undefined && ports.cards
+        ? directInvite(event, app, ports.enabledGames)
+        : undefined;
     if (!direct && event.guild_id !== guild) return;
     const { id, token, data } = event;
     const channel = direct?.channelId ?? event.channel_id;
@@ -523,23 +526,34 @@ export function liveInteractions<Result>(
           return notice("denied", denied);
         if (signal.aborted || ports.allowsGuild(guild) !== true) return notice("denied", denied);
       }
+      // 旧私密卡可能留在客户端。写入前从同一房间服务核对双规格，绝不向 Discord 复查普通操作。
+      const checkPair =
+        isFenghuo(intent.game) && !["game", "rules", "browse", "watchList", "friends"].includes(op);
+      const checkDm = op === "inviteMany" && intent.delivery === "dm";
+      if (!direct && (checkPair || checkDm)) {
+        const panel = await ports.game.request(
+          { ...entry, ...snapshot, op: "panel", interactionId: id },
+          signal,
+        );
+        if (
+          !record(panel) ||
+          panel.status !== "ok" ||
+          panel.siteClosed ||
+          (checkPair && !hasFenghuo(panel.games)) ||
+          (checkDm && (!Array.isArray(panel.features) || !panel.features.includes("dm"))) ||
+          stale() ||
+          signal.aborted
+        )
+          return expiredNotice();
+      }
       if (op === "inviteMany") {
         const targets = intent.targetIds;
-        if (intent.delivery === "dm") {
-          const panel = await ports.game.request(
-            { ...entry, ...snapshot, op: "panel", interactionId: id },
-            signal,
-          );
-          if (
-            !record(panel) ||
-            panel.status !== "ok" ||
-            panel.siteClosed ||
-            !Array.isArray(panel.features) ||
-            !panel.features.includes("dm")
-          )
-            return expiredNotice();
-        }
-        if (!ports.cards || !invitees(targets) || targets.includes(actor))
+        if (
+          !ports.cards ||
+          !intent.game ||
+          !invitees(targets, games[intent.game][2] - 1) ||
+          targets.includes(actor)
+        )
           return notice("denied", denied);
         // 初选没有副作用。确认发送前才逐人检查原位置可见性和玩家组。
         const confirmed = await Promise.all(
@@ -602,7 +616,7 @@ export function liveInteractions<Result>(
         const { team } = result;
         if (
           returnsTeam.has(op) &&
-          validTeam(team, actor, result.members, result.capacity) &&
+          validTeam(team, actor, result.members, result.capacity, result.game) &&
           (!intent?.teamId || intent.teamId === team.id)
         ) {
           if (!intent?.view && !direct)
@@ -631,6 +645,7 @@ export function liveInteractions<Result>(
             panel.siteClosed ||
             !Array.isArray(panel.features) ||
             !panel.features.includes("dm") ||
+            (checkPair && !hasFenghuo(panel.games)) ||
             (editingDirect && !panel.features.includes("switch")) ||
             stale() ||
             signal.aborted
@@ -679,6 +694,8 @@ export function liveInteractions<Result>(
           return notice("declined", "已拒绝本次邀请。");
         }
         if (card.op === "join" && decision.kind === "join") {
+          if (record(decision.result) && !matchesGame(decision.result, intent.game))
+            return expiredNotice();
           observe(decision.result);
           const link = ports.privateLink(decision.result);
           if (link) handoff(decision.result);
@@ -735,6 +752,7 @@ export function liveInteractions<Result>(
         signal,
       );
       signal.throwIfAborted();
+      if (record(result) && !matchesGame(result, intent.game)) return expiredNotice();
       if (watching || watchSetting(op)) {
         if ((await ports.authorize(auth)) !== true || !ports.allowsGuild(guild))
           return notice("denied", denied);
@@ -764,7 +782,7 @@ export function liveInteractions<Result>(
         (op === "recruit" || intent.recruit) &&
         record(result) &&
         result.status === "ok" &&
-        validTeam(result.team, actor, result.members, result.capacity) &&
+        validTeam(result.team, actor, result.members, result.capacity, result.game) &&
         result.team.hostId === actor &&
         (!intent.teamId || intent.teamId === result.team.id) &&
         Array.isArray(result.features) &&
@@ -786,7 +804,7 @@ export function liveInteractions<Result>(
         op === "inviteMany" &&
         record(result) &&
         result.status === "ok" &&
-        validTeam(result.team, actor, result.members, result.capacity) &&
+        validTeam(result.team, actor, result.members, result.capacity, result.game) &&
         result.team.hostId === actor &&
         (!intent.teamId || intent.teamId === result.team.id)
       ) {

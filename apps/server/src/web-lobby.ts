@@ -68,6 +68,8 @@ const gameNames: Record<WebLobbyGame, string> = {
   m2: "四川麻将",
   fuse: "炸弹猫",
   fog: "骗子酒馆",
+  fh5: "烽火三国（五人）",
+  fh8: "烽火三国（八人）",
 };
 const hash = (input: string) => createHash("sha256").update(input).digest("hex");
 const batch = (room: string, tag: string | number | null) => hash(JSON.stringify([room, tag]));
@@ -510,6 +512,7 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
       if (!seat || seat.roomId !== cmd.roomId) return { code: "EXPIRED" };
       args.teamId = seat.roomId;
       if (cmd.type === "enter") return arrive(actor, cmd.roomId);
+      args.game = seat.game;
       if (cmd.type === "leave") op = "teamLeave";
       else {
         if (!seat.host) return { code: "NOT_HOST" };
@@ -518,6 +521,7 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
             if (seat.mode !== "friends" || seat.playing) return { code: "FORBIDDEN" };
             return (await directory.manage(accountId, seat.roomId, current, {
               op: "social",
+              game: seat.game,
               revision,
               enabled: cmd.enabled,
             }))
@@ -525,10 +529,6 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
               : { code: "EXPIRED" };
           case "disband":
             op = "teamDisband";
-            break;
-          case "openWatch":
-          case "closeWatch":
-            args.game = seat.game;
             break;
           case "recruit":
             if (!port.recruit) return { code: "FORBIDDEN" };
@@ -562,7 +562,6 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
             }
             if (targets.length !== cmd.targetIds.length) return { code: "FORBIDDEN" };
             allowed = () => current() && targets.every((m) => peer(actor, m.discordId) === m);
-            args.game = seat.game;
             args.targetIds = targets.map((p) => p.discordId);
             op = "inviteMany";
             break;

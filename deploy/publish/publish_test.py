@@ -12,6 +12,7 @@ from builder import build, command, settings
 from gate import Denied, digest
 from publish import current, poll
 from rehearsal import AFTER, BEFORE, IMAGE, ORIGIN, TREE, Fixture, Lab, simulate_build, tar
+from source import SEVEN_SCHEMA
 
 
 class RehearsalTests(unittest.TestCase):
@@ -97,11 +98,25 @@ class RehearsalTests(unittest.TestCase):
 
     def test_database_and_lock_pins(self):
         for path in ("packages/database/migrations/008_unknown.sql",
+                     "packages/database/fenghuo/009_unknown.SQL",
+                     "packages/database/fenghuo/008_private_seat.sql",
                      "packages/database/party/007_private_seat.sql", "pnpm-lock.yaml"):
             with self.subTest(path=path):
                 self.f.tree(TREE, {"main.ts": b"run(2)", path: b"changed"})
                 self.assertEqual(self.run_once(), "rejected")
                 self.assertEqual(self.host.events, [])
+
+    def test_six_still_requires_complete_source(self):
+        self.f.inputs.pop("packages/database/fenghuo/008_private_seat.sql")
+        self.f.tree(TREE, {"main.ts": b"run(2)"})
+        self.assertEqual(self.run_once(), "rejected")
+        self.assertEqual(self.host.events, [])
+
+    def test_seven_source_does_not_allow_live_008_on_six(self):
+        self.host.schema_hash = SEVEN_SCHEMA
+        self.assertEqual(self.run_once(), "rejected")
+        self.assertEqual(self.host.events, ["health"])
+        self.assertEqual(self.history()[-1][0], "preflight")
 
     def test_invalid_live_schema_or_private_config(self):
         schema = self.host.schema_hash
@@ -271,6 +286,14 @@ class RehearsalTests(unittest.TestCase):
             tree = TREE
             self.assertEqual(build(ticket, ORIGIN, IMAGE), sample)
             self.assertEqual(sum(args[0] == "podman" for args in calls), 1)
+
+    def test_six_runtime_excludes_test_catalog(self):
+        for name in ("apps/server/dist/seven.js", "apps/server/four/fenghuo-port.mjs",
+                     "games/fenghuo-sanguo/dist/index.js"):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_once(
+                    lambda *args: simulate_build(*args, extra_runtime={name: b"fixture"})), "rejected")
+        self.assertNotIn("prepare", self.host.events)
 
     def test_invalid_inner_files_and_manifest(self):
         for metadata in ({"schema": "other"}, {"head": BEFORE}, {"tree": BEFORE},

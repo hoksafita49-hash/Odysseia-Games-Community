@@ -31,7 +31,9 @@ const invite: WebInvitation = {
   revision: "normal",
   interactionId: "91",
 };
-function setup() {
+function setup(isolated?: "fh5" | "fh8") {
+  const routes = ["x1", "fh5", "fh8"] as const;
+  const recipients = new Map<string, string>();
   const state = {
     rules: {
       guildId: "20",
@@ -96,7 +98,7 @@ function setup() {
   };
   const origin = "https://game.example.invalid";
   const ports: BotPorts<FriendResult> = {
-    ...createFriendCards(["x1"], origin),
+    ...createFriendCards(isolated ? routes : ["x1"], origin),
     guildId: "20",
     applicationId: "10",
     origin,
@@ -116,8 +118,9 @@ function setup() {
           waiting: 1,
           playing: 0,
           teamId: state.serverTeam,
-          game: "x1",
-          capacity: 2,
+          game: isolated ?? "x1",
+          ...(isolated ? { games: routes } : {}),
+          capacity: isolated === "fh8" ? 8 : isolated === "fh5" ? 5 : 2,
           members: 1,
           expiresAt: state.expire ? now - 1 : expiresAt,
         };
@@ -133,7 +136,9 @@ function setup() {
           req.channelId !== "31" ||
           req.parentId !== "30" ||
           req.revision !== state.revision ||
-          req.inviteRef !== invite.inviteId ||
+          (isolated
+            ? !recipients.has(req.inviteRef) || req.game !== isolated
+            : req.inviteRef !== invite.inviteId) ||
           issued.has(req.inviteRef)
         )
           return { kind: "unavailable" };
@@ -142,7 +147,7 @@ function setup() {
         return {
           kind: "send",
           teamId: state.sentTeam,
-          targetId: state.target,
+          targetId: recipients.get(req.inviteRef) ?? state.target,
           expiresAt,
           summary: "中国象棋 · 免费私人房",
         };
@@ -180,7 +185,7 @@ function setup() {
     publish,
     recruit: update,
   });
-  return { bridge, state, calls, requests, publish, issued, update, expiresAt };
+  return { bridge, state, calls, requests, publish, issued, update, expiresAt, recipients };
 }
 const source = { guildId: "20", channelId: "31", parentId: "30" };
 const envelope = { source, actorId: "51", revision: "normal", game: "x1", teamId };
@@ -273,6 +278,44 @@ it.each(["channel", "dm"])("显式 %s 走原邀请记录，秒毫秒不混用且
   });
   expect(f.calls.filter((c) => c.startsWith("POST"))).toHaveLength(via === "dm" ? 1 : 0);
 });
+it.each(["fh5", "fh8"] as const)(
+  "%s 仅隔离目录接受整批网页邀请，过量和六款入口不投递",
+  async (game) => {
+    const f = setup(game);
+    const legacy = setup();
+    const invitations = Array.from({ length: game === "fh5" ? 4 : 7 }, (_, i) => {
+      const targetId = String(i + 52);
+      const inviteId = String(i + 1).repeat(22);
+      f.recipients.set(inviteId, targetId);
+      return { targetId, inviteId, expiresAt: f.expiresAt * 1000 };
+    });
+    const data = { ...envelope, game, via: "channel", invitations };
+    expect(await dispatchWeb(legacy.bridge, "20", "/invite", data, signal)).toEqual({ ok: false });
+    expect(legacy.requests).toHaveLength(0);
+    expect(
+      await dispatchWeb(
+        f.bridge,
+        "20",
+        "/invite",
+        {
+          ...data,
+          invitations: [
+            ...invitations,
+            { targetId: "60", inviteId: "A".repeat(22), expiresAt: f.expiresAt * 1000 },
+          ],
+        },
+        signal,
+      ),
+    ).toEqual({ ok: false });
+    expect(f.requests).toHaveLength(0);
+    expect(await dispatchWeb(f.bridge, "20", "/invite", data, signal)).toEqual({ ok: true });
+    expect(f.issued.size).toBe(invitations.length);
+    expect(f.publish).toHaveBeenCalledTimes(1);
+    expect(f.publish.mock.calls[0]?.[3]).toMatchObject({
+      allowed_mentions: { parse: [], users: invitations.map((v) => v.targetId) },
+    });
+  },
+);
 it("频道确认与真正提及之间失去目标玩家组不得发卡", async () => {
   const f = setup();
   f.state.revokeAfterSend = true;

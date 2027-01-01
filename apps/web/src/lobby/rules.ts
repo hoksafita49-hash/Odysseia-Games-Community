@@ -57,4 +57,7 @@ export const lobbyRules = {
       "每人三根引线中有一根危险线。受罚者亲自选一根未剪的线，剪中危险线就出局。最后一名存活者获胜。",
     ],
   ],
-} as const satisfies Record<LobbyGameId, readonly (readonly [string, string])[]>;
+} as const satisfies Record<
+  Exclude<LobbyGameId, "fh5" | "fh8">,
+  readonly (readonly [string, string])[]
+>;

@@ -4,14 +4,20 @@ import { isId } from "./config.js";
 import { record } from "./discord-rest.js";
 import type { BrowseRoom, ComponentData, Intent, RoomFeature, WatchRoom } from "./live-types.js";
 import {
+  activeGames,
   browseSource,
   control,
   decodeLobby,
+  fenghuo,
   gameMarks,
   games,
+  hasFenghuo,
   invitees,
+  isFenghuo,
   type LobbyControl,
+  matchesGame,
   memberSelect,
+  teamAction,
   watchBack,
 } from "./lobby.js";
 import { isTeamId, type Team, validTeam } from "./team-panels.js";
@@ -28,7 +34,9 @@ const icons = {
   panel: "↩️",
 } as const;
 const title = brand;
-const names = Object.values(games).map(([name]) => name);
+const names = (Object.keys(games) as Game[])
+  .filter((id) => !isFenghuo(id))
+  .map((id) => games[id][0]);
 const source = deployment();
 const sourceLines = source
   ? ["", `[查看本版本源码 · ${source.revision.slice(0, 8)}](${source.sourceUrl})`]
@@ -119,6 +127,21 @@ function playerCount(game: Game) {
   const [, min, max] = games[game];
   return `${min === max ? min : `${min}～${max}`} 人`;
 }
+
+// fh 仅用于菜单分组。服务端只接收玩家明确选定的 fh5 或 fh8。
+function products(list: readonly Game[]) {
+  return [...list.filter((id) => !isFenghuo(id)), ...(hasFenghuo(list) ? ["fh" as const] : [])];
+}
+function product(id: Game | "fh") {
+  return id === "fh"
+    ? { label: "烽火三国", value: id, description: "5 或 8 人", emoji: { name: gameMarks.fh5 } }
+    : {
+        label: games[id][0],
+        value: id,
+        description: playerCount(id),
+        emoji: { name: gameMarks[id] },
+      };
+}
 function plain(value: string) {
   return value
     .normalize("NFKC")
@@ -162,10 +185,14 @@ function enter(link?: string, label = "进入房间"): Control[] {
 
 // 仅解释控件。每次交互的用户、区域、游戏资格和邀请绑定由接收层和游戏服务重新判定。
 export function createCards(released: readonly Game[], origin?: string) {
-  const enabled = Object.freeze(order.filter((game) => released.includes(game)));
+  const enabled = Object.freeze(
+    [...order, ...fenghuo].filter(
+      (game) => released.includes(game) && (!isFenghuo(game) || hasFenghuo(released)),
+    ),
+  );
 
   function privateLink(data: CardResult) {
-    if (!data.room || !enabled.includes(data.room.game)) return;
+    if (!data.room || !activeGames(enabled, data.games).includes(data.room.game)) return;
     return privateUrl(origin, data.privateLink);
   }
 
@@ -183,7 +210,8 @@ export function createCards(released: readonly Game[], origin?: string) {
     }
     if (!Array.isArray(values) || values.length !== 1) return;
     if (type === 3 && id === "og:1:game") {
-      const game = enabled.find((item) => item === values[0]);
+      if (values[0] === "fh" && hasFenghuo(enabled)) return { op: "game" } as const;
+      const game = enabled.find((item) => item === values[0] && !isFenghuo(item));
       if (game) return { op: "game", game } as const;
     }
     if (type === 5 && isId(values[0])) {
@@ -198,12 +226,13 @@ export function createCards(released: readonly Game[], origin?: string) {
     const open = status === undefined || status === "online";
     const state = status && Object.hasOwn(statuses, status) ? statuses[status] : "";
     const back = button("panel");
-    const active = data.games ? enabled.filter((id) => data.games?.includes(id)) : enabled;
+    const catalog = activeGames(enabled, data.games);
+    const active = enabled.filter((id) => catalog.includes(id));
     const browse = open && active.length && data.features?.includes("browse");
     const watch = open && active.length && data.features?.includes("watch");
     const friends = open && data.features?.includes("friends");
     const home = op === "publish" || op === "panel";
-    const choices = data.games && home ? order : active;
+    const choices = products(data.games && home ? [...order, ...active.filter(isFenghuo)] : active);
     const menu: Control[] = choices.length
       ? [
           {
@@ -213,12 +242,13 @@ export function createCards(released: readonly Game[], origin?: string) {
             min_values: 1,
             max_values: 1,
             options: choices.map((id) => {
-              const live = active.includes(id);
+              const live = id === "fh" || active.includes(id);
+              const entry = product(id);
               return {
                 value: live ? id : `preview:${id}`,
-                label: live ? games[id][0] : `${games[id][0]} · 开发中`,
-                description: `${playerCount(id)}  ·  ${live && data.features?.includes("public") ? "免费私人房 / 公开房" : "免费私人房"}${live ? "" : "  ·  仅查看进度"}`,
-                emoji: { name: gameMarks[id] },
+                label: live ? entry.label : `${entry.label} · 开发中`,
+                description: `${entry.description}  ·  ${live && data.features?.includes("public") ? "免费私人房 / 公开房" : "免费私人房"}${live ? "" : "  ·  仅查看进度"}`,
+                emoji: entry.emoji,
               };
             }),
           },
@@ -235,7 +265,7 @@ export function createCards(released: readonly Game[], origin?: string) {
         { color: palette.amber },
       );
     const valid = (r: Room) =>
-      enabled.includes(r.game) &&
+      active.includes(r.game) &&
       (!game || r.game === game) &&
       count(r.players) &&
       count(r.capacity) &&
@@ -248,17 +278,20 @@ export function createCards(released: readonly Game[], origin?: string) {
         count(data.online) && `🟢 在线 ${data.online} 人`,
         count(data.waiting) && `🪑 等待开局 ${data.waiting} 桌`,
         count(data.playing) && `🎮 对局中 ${data.playing} 桌`,
-        data.popular && enabled.includes(data.popular) && `热门 · ${games[data.popular][0]}`,
+        data.popular && active.includes(data.popular) && `热门 · ${games[data.popular][0]}`,
         state,
       ]
         .filter(Boolean)
         .join("   ");
-      const available = active.map((key) => games[key][0]).join(" · ");
+      const available = products(active)
+        .map((key) => product(key).label)
+        .join(" · ");
+      const overview = hasFenghuo(active) ? `${intro} · 烽火三国` : intro;
       const upcoming =
         data.games && order.filter((id) => !active.includes(id)).map((id) => games[id][0]);
       return card(
         title,
-        stats ? `${intro}\n\n${stats}` : intro,
+        stats ? `${overview}\n\n${stats}` : overview,
         [
           menu,
           [
@@ -306,7 +339,10 @@ export function createCards(released: readonly Game[], origin?: string) {
         [
           "论坛帖内在「游戏」下选「开放状态」。帖主可选「自助开启」或「自助关闭」。",
           "**❶  房主开桌**",
-          active.map((id) => `${games[id][0]} ${playerCount(id)}`).join(" · "),
+          products(active)
+            .map(product)
+            .map(({ label, description }) => `${label} ${description}`)
+            .join(" · "),
           "从菜单选游戏，点「创建房间」即可在 Discord 组队。",
           "",
           "**❷  邀请好友**",
@@ -330,7 +366,7 @@ export function createCards(released: readonly Game[], origin?: string) {
       return card("✨  创建免费私人房", "选好游戏，再点「创建房间」。", [menu, [back]], {
         color: palette.iris,
       });
-    if (game && enabled.includes(game)) {
+    if (game && active.includes(game)) {
       const [name] = games[game];
       if (op === "game") {
         const lines = [
@@ -420,6 +456,7 @@ export function createCards(released: readonly Game[], origin?: string) {
   return { enabledGames: enabled, render, decode, privateLink };
 }
 
+const victory = "主公和忠臣要消灭反贼与内奸。主公阵亡时，若仅内奸存活则内奸独胜，否则反贼获胜。";
 const friendRules = {
   x1: "红方先行，轮流走棋。将死或困毙对方即胜。",
   d1: "一名地主对两名农民，地主先出牌。谁先出完手牌，所在阵营就获胜。",
@@ -427,9 +464,13 @@ const friendRules = {
   m2: "先换三张，再定缺。可碰、杠，不能吃牌。有人胡牌后，其余玩家继续血战到底。",
   fuse: "轮到你时可连续使用功能牌，或直接摸牌。摸到炸弹要用拆除牌，再秘密选择放回位置。无法拆除则出局，最后存活者获胜。",
   fog: "暗出 1～3 张牌，宣称为本轮主题。魔术师始终算主题牌。下家可继续出牌或质疑上一手。受罚者亲自剪线，剪中淘汰引线即出局，最后存活者获胜。",
+  fh5: `1 名主公、1 名忠臣、2 名反贼、1 名内奸。${victory}`,
+  fh8: `1 名主公、2 名忠臣、4 名反贼、1 名内奸。${victory}`,
 } satisfies Record<Game, string>;
 type FriendGame = keyof typeof friendRules;
-export const friendGames = Object.freeze(Object.keys(friendRules) as FriendGame[]);
+// 正式入口固定六款。隔离环境须在两端同时显式提供五人和八人规格。
+export const friendGames = Object.freeze([...order]);
+const supportedGames = Object.freeze(Object.keys(friendRules) as FriendGame[]);
 
 const feedback = {
   confirm_switch: "确认后才会换桌，未能加入时仍保留原席。",
@@ -480,8 +521,8 @@ export type FriendResult = Readonly<{
 }>;
 
 export function privateInvitation(result: unknown) {
-  if (!record(result)) return;
-  const game = friendGames.find((id) => id === result.game);
+  if (!record(result) || !matchesGame(result)) return;
+  const game = supportedGames.find((id) => id === result.game);
   const { members, capacity } = result;
   if (
     !game ||
@@ -494,6 +535,8 @@ export function privateInvitation(result: unknown) {
     return;
   const open = result.mode === "mixed" || result.mode === "public";
   if (open && (!count(result.publicSlots) || result.publicSlots > capacity - members)) return;
+  // 正在展示的这份定向邀请至少占一个预留名额。
+  if (open && isFenghuo(game) && result.publicSlots === capacity - members) return;
   return `${games[game][0]} · ${open ? "免费混合房" : "免费私人房"} · ${members}/${capacity} 人\n仅受邀本人可接受，公开空位 ${open ? result.publicSlots : 0}。接受后即可提前进入网页等候。`;
 }
 
@@ -523,7 +566,7 @@ function prompt(
           (seat) => seat.id !== team.hostId && (!finished || seat.status !== "offline"),
         ) ?? [])
       : [];
-  const manage = control(`more:${id}`, "返回管理", "↩️");
+  const manage = control(teamAction("more", id, game), "返回管理", "↩️");
   if (memberId) {
     const member = members.find((seat) => seat.id === memberId);
     if (!member)
@@ -541,8 +584,12 @@ function prompt(
         .join("\n"),
       [
         [
-          ...(eligible ? [control(`transfer:${id}:${member.id}`, "转让房主", "👑", 1)] : []),
-          ...(!finished ? [control(`kick:${id}:${member.id}`, "移出队伍", "👋", 4)] : []),
+          ...(eligible
+            ? [control(teamAction("transfer", `${id}:${member.id}`, game), "转让房主", "👑", 1)]
+            : []),
+          ...(!finished
+            ? [control(teamAction("kick", `${id}:${member.id}`, game), "移出队伍", "👋", 4)]
+            : []),
           manage,
         ],
       ],
@@ -553,7 +600,7 @@ function prompt(
     ? [
         {
           type: 3,
-          custom_id: `og:p:member:${id}`,
+          custom_id: teamAction("og:p:member", id, game),
           placeholder: finished ? "选择接任房主的队员" : "选择队员，转让房主或移出队伍",
           min_values: 1,
           max_values: 1,
@@ -570,12 +617,14 @@ function prompt(
   const controls: Control[] = [];
   if (!finished && features.includes("public")) {
     if (!locked && !listed && (!people.length || features.includes("mixed")))
-      controls.push(control(`publishRoom:${id}`, "仅在大厅公开", "📋"));
-    if (listed) controls.push(control(`stopPublic:${id}`, "停止公开", "⏹️"));
+      controls.push(control(teamAction("publishRoom", id, game), "仅在大厅公开", "📋"));
+    if (listed) controls.push(control(teamAction("stopPublic", id, game), "停止公开", "⏹️"));
     if (recruiting && features.includes("recruit"))
-      controls.push(control(`withdraw:${id}`, "仅撤回招募", "📨"));
+      controls.push(control(teamAction("withdraw", id, game), "仅撤回招募", "📨"));
     controls.push(
-      locked ? control(`unlock:${id}`, "解锁房间", "🔓") : control(`lock:${id}`, "锁定房间", "🔐"),
+      locked
+        ? control(teamAction("unlock", id, game), "解锁房间", "🔓")
+        : control(teamAction("lock", id, game), "锁定房间", "🔐"),
     );
   }
   if (watch)
@@ -590,7 +639,7 @@ function prompt(
       ? [
           {
             type: 3,
-            custom_id: `og:p:cancel:${id}`,
+            custom_id: teamAction("og:p:cancel", id, game),
             min_values: 1,
             max_values: 1,
             placeholder: "取消一份邀请并释放名额",
@@ -667,7 +716,7 @@ function teamCard(
     style: op === "teamDisband" ? 4 : op === "enter" ? 1 : 2,
     label,
     emoji: { name: icon },
-    custom_id: `og:team:${op}:${id}`,
+    custom_id: teamAction(`og:team:${op}`, id, game),
   });
   const exit = teamButton("teamLeave", "退出组队", "👋");
   const disband = teamButton("teamDisband", "解散房间", "🗝️");
@@ -688,7 +737,7 @@ function teamCard(
     return card(
       "🗝️  确认解散房间？",
       `${gameMarks[game]}  ${games[game][0]}  ·  ${memberIds.length} 人\n\n本房间将关闭，组队名额和未接受的邀请都将失效。`,
-      [[back, control(`confirm:${id}`, "确认解散", "🛑", 4)]],
+      [[back, control(teamAction("confirm", id, game), "确认解散", "🛑", 4)]],
       { color: palette.coral },
     );
   if (host && (!playing || finished) && (view === "more" || view === "member") && manage)
@@ -721,7 +770,7 @@ function teamCard(
     ...(features.includes("watch") && !finished
       ? [team.watchable ? "👀  已允许本区观战" : "🔒  观战已关闭"]
       : []),
-    ...(open && !playing
+    ...((open || team.locked) && !playing
       ? [
           team.locked
             ? "🔐 房间已锁定"
@@ -767,7 +816,7 @@ function teamCard(
     features.includes("recruit") &&
     (!waiting.length || features.includes("mixed"))
   )
-    tools.push(control(`recruit:${id}`, "公开招人", "📣", 3));
+    tools.push(control(teamAction("recruit", id, game), "公开招人", "📣", 3));
   return card(
     `${gameMarks[game]}  ${games[game][0]}  ·  ${state}`,
     lines.join("\n"),
@@ -783,7 +832,7 @@ function teamCard(
       )
         ? []
         : host && manage
-          ? [control(`more:${id}`, "更多", "⚙️")]
+          ? [control(teamAction("more", id, game), "更多", "⚙️")]
           : [exit, ...(host ? [disband] : [])],
     ],
     { color: ready ? palette.jade : palette.rose, footer: "仅你可见  ·  可从「我的房间」随时返回" },
@@ -802,7 +851,7 @@ function friendsCard(
   const cancel: Control = isTeamId(teamId)
     ? {
         type: 2,
-        custom_id: `og:team:team:${teamId}`,
+        custom_id: teamAction("og:team:team", teamId, game),
         style: 2,
         label: "返回组队",
         emoji: { name: "↩️" },
@@ -812,6 +861,9 @@ function friendsCard(
     !count(remaining) ||
     remaining < 1 ||
     remaining >= games[game][2] ||
+    (isFenghuo(game) &&
+      response.members !== undefined &&
+      (!count(response.members) || response.members + remaining > games[game][2])) ||
     (teamId !== undefined && !isTeamId(teamId)) ||
     (intent.teamId !== undefined && teamId !== intent.teamId)
   )
@@ -857,12 +909,7 @@ function gameFilter(active: readonly Game[], game?: Game, custom_id = "og:p:filt
     placeholder: game ? `筛选游戏  ·  ${games[game][0]}` : "筛选游戏  ·  全部",
     options: [
       { label: "全部游戏", value: "all", description: "仅当前获准区域", emoji: { name: "🔎" } },
-      ...active.map((id) => ({
-        label: games[id][0],
-        value: id,
-        description: playerCount(id),
-        emoji: { name: gameMarks[id] },
-      })),
+      ...products(active).map(product),
     ],
   };
 }
@@ -1040,13 +1087,14 @@ function browseCard(
 // 区域管理由收发层单独路由，不把管理控件当作玩家动作。
 export function createFriendCards(released: readonly Game[], origin: string) {
   const cards = createCards(
-    friendGames.filter((game) => released.includes(game)),
+    supportedGames.filter((game) => released.includes(game)),
     origin,
   );
   const { enabledGames } = cards;
   function privateLink(result: FriendResult) {
     if (
       result.status !== "ok" ||
+      !matchesGame(result) ||
       result.siteClosed ||
       !enabledGames.length ||
       (result.game &&
@@ -1069,9 +1117,11 @@ export function createFriendCards(released: readonly Game[], origin: string) {
           return { op, game, teamId, targetId } as const;
         return;
       }
-      if (code !== undefined || data.component_type !== 2 || data.values !== undefined) return;
-      if (op === "teamDisband") return { op: "team", view: "disband", teamId } as const;
-      if (op === "team" || op === "teamLeave" || op === "enter") return { op, teamId } as const;
+      if (code !== undefined && (!isFenghuo(code) || !enabledGames.includes(code))) return;
+      if (data.component_type !== 2 || data.values !== undefined) return;
+      const room = { teamId, ...(code ? { game: code } : {}) };
+      if (op === "teamDisband") return { op: "team", view: "disband", ...room } as const;
+      if (op === "team" || op === "teamLeave" || op === "enter") return { op, ...room } as const;
       return;
     }
     if (
@@ -1108,7 +1158,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
     )
       return card("🔒  组队已更新", "请从「我的房间」重新查看观战设置。", [[button("mine")]]);
     const game = result.game ?? intent.game;
-    const catalog = result.games?.filter((id) => enabledGames.includes(id));
+    const catalog = result.games && activeGames(enabledGames, result.games);
     const features =
       Array.isArray(result.features) && !result.siteClosed
         ? (result.features as RoomFeature[])
@@ -1117,6 +1167,43 @@ export function createFriendCards(released: readonly Game[], origin: string) {
     const back = button("panel");
     const mine = button("mine");
     if (op === "publish" && status !== "ok") throw Error("无法确认面板发布条件。");
+    if (!matchesGame(result, intent.game) || (isFenghuo(game) && !catalog?.includes(game)))
+      return card("📋  目录已更新", "请返回面板，重新选择游戏和人数。", [[back]]);
+    if (
+      status === "ok" &&
+      ((op === "game" && !game && !intent.preview) ||
+        (op === "panel" && intent.view?.startsWith("fh")))
+    ) {
+      const recruit = intent.view === "fhRecruit";
+      const browse = intent.view === "fhBrowse";
+      const watch = intent.view === "fhWatch";
+      if (
+        !hasFenghuo(catalog) ||
+        (recruit && (!features.includes("recruit") || !features.includes("public"))) ||
+        (browse && !features.includes("browse")) ||
+        (watch && !features.includes("watch"))
+      )
+        return card("📋  目录已更新", "请返回面板，查看当前开放的游戏。", [[back]]);
+      return card(
+        "🏯  烽火三国 · 经典身份局",
+        recruit
+          ? "选择人数后，将创建公开房并在当前区域招募。"
+          : watch
+            ? "请选择要观战的桌型。"
+            : browse
+              ? "请选择要浏览的桌型。"
+              : "请选择人数。每桌须全员到场并准备后才开局。",
+        [
+          fenghuo.map((id) => {
+            const label = playerCount(id);
+            if (watch) return goWatch(id, 1, label, intent.browseBack);
+            if (browse) return goBrowse(id, 1, label);
+            return control(`${recruit ? "createRecruit" : "game"}:${id}`, label, gameMarks[id], 1);
+          }),
+          [back],
+        ],
+      );
+    }
     if (
       op === "panel" &&
       status === "ok" &&
@@ -1136,12 +1223,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
               placeholder: "选择游戏并在此发布招募",
               min_values: 1,
               max_values: 1,
-              options: catalog.map((id) => ({
-                label: games[id][0],
-                value: id,
-                description: playerCount(id),
-                emoji: { name: gameMarks[id] },
-              })),
+              options: products(catalog).map(product),
             },
           ],
           [goBrowse(undefined, 1, "取消并返回列表"), back],
@@ -1217,7 +1299,9 @@ export function createFriendCards(released: readonly Game[], origin: string) {
         : intent.page
           ? browseSource(intent.page, !!intent.browseAll)
           : "q";
-      const action = `switch:${result.teamId.replaceAll("-", "")}:${result.switchFrom.replaceAll("-", "")}:${result.inviteId ?? `${game}:${source}`}`;
+      // 邀请附带完整引用，改用规格作短前缀，给换桌按钮保留 100 字符以内的空间。
+      const prefix = result.inviteId && isFenghuo(game) ? game : "switch";
+      const action = `${prefix}:${result.teamId.replaceAll("-", "")}:${result.switchFrom.replaceAll("-", "")}:${result.inviteId ?? `${game}:${source}`}`;
       return card(
         "🪑  是否换桌？",
         `当前已有等待席，确定改为加入 **${games[game][0]}** 吗？\n\n${feedback.confirm_switch}`,
@@ -1298,7 +1382,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
     )
       return friendsCard(game, result, intent, actorId, features);
     if (op === "browse" && status === "ok" && features.includes("browse"))
-      return browseCard(result, catalog ?? enabledGames, features, intent.game);
+      return browseCard(result, catalog ?? activeGames(enabledGames), features, intent.game);
     if ((op === "teamLeave" || op === "teamDisband") && status === "ok")
       return op === "teamLeave"
         ? card("👋  已退出组队", "你的名额已释放，可返回面板选择游戏。", [[back]])
@@ -1348,7 +1432,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
         (intent.teamId !== undefined && intent.teamId !== result.team.id) ||
         !count(capacity) ||
         capacity !== games[game][2] ||
-        !validTeam(result.team, actorId, members, capacity)
+        !validTeam(result.team, actorId, members, capacity, game)
       )
         return card("🔒  组队已更新", "点击「我的房间」查看最新状态。", [[mine]]);
       return teamCard(
@@ -1400,7 +1484,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
     if (op === "rules" && game && Object.hasOwn(friendRules, game))
       return cards.render(
         { op, game },
-        { rules: `${playerCount(game)} 开局。${friendRules[game as FriendGame]}` },
+        { ...menu, rules: `${playerCount(game)} 开局。${friendRules[game as FriendGame]}` },
       );
     if (op === "game" || op === "help" || (op === "create" && !intent.game)) {
       const options = !result.hasSeat

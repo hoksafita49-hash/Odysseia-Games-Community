@@ -232,7 +232,7 @@ export function invitationCleanup<Result>(
       if (stop.aborted) return;
       if (!file.isFile() || !file.name.startsWith(prefix) || !file.name.endsWith(".invite"))
         continue;
-      const match = /^(\d+)-(\d+)-(\d+)-([0-9a-f-]{36})-([1-9]\d{0,19}(?:-[0-3])?)\.invite$/.exec(
+      const match = /^(\d+)-(\d+)-(\d+)-([0-9a-f-]{36})-([1-9]\d{0,19}(?:-[0-6])?)\.invite$/.exec(
         file.name.slice(prefix.length),
       );
       if (!match) continue;

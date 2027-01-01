@@ -20,7 +20,7 @@ import {
   freeSessionKey,
   matchesRoom,
 } from "./free-room.js";
-import { freeGames, freeRoomKey } from "./free-rooms.js";
+import { allFreeGames, freeRoomKey } from "./free-rooms.js";
 import { useRoom } from "./live.js";
 import type { LobbyState } from "./lobby/lobby.js";
 import MahjongFinishPulse from "./MahjongFinishPulse.vue";
@@ -68,6 +68,9 @@ function priorityInput(room: FreeRoom) {
       return !!f.view.pending && f.view.pending.by !== (f.view.red === room.self ? "red" : "black");
     case "fuse":
       return f.view.actor === room.self && f.view.stage !== "turn";
+    case "fh5":
+    case "fh8":
+      return f.view.stage !== "play" && turnWindow(room) !== null;
     case "fog":
       return f.view.game.actor === room.self && f.view.game.phase === "cut";
     case "d1":
@@ -139,7 +142,7 @@ if (free)
     },
     get available() {
       if (originalOnly.value) return [];
-      return freeGames
+      return allFreeGames
         .filter((item) =>
           offers.value.some(
             (o) => o.mode === "free" && o.preset === "standard" && o.game === item.id.toLowerCase(),
@@ -274,6 +277,7 @@ watch(scene, (s, old) => {
 <div v-else-if="current" class="club-stage" :class="{'with-social':!!free?.social?.feed.value && !originalOnly}" :inert="offline || undefined">
   <FreeTableRoom :key="JSON.stringify([epoch,current.roomId,current.game,current.self,current.gameId,current.phase,inputEpoch])"
     :lobby="free?.lobby"
+    :restored-frame="free?.restoredFrame.value ?? false"
     :offers="offers" :live-paint="livePaint" :confirmation-wait="confirmationWait" :via-discord="viaDiscord"
     :room="current" :original-only="originalOnly" :my-avatar="originalOnly ? null : user?.avatarUrl ?? null" :epoch="epoch" :pending="pending && !reconnecting" :error="reconnecting ? '' : error" @select="tone(520)" @request="requestFree" />
   <DoudizhuFinishPulse v-if="rocketStep" :key="rocketStep.scope" :step="rocketStep" />
@@ -301,6 +305,34 @@ watch(scene, (s, old) => {
 .club-stage.with-social :deep(.social-drawer:not(.social-open)) {--social-bottom:18px}
 /* 对局时把入口留在标题栏末端。牌桌和限时应答控件有独立的触控区。 */
 .club-stage.with-social:has(> .social-drawer:not(.social-open)) :deep(.playing .club-bar) {padding-inline-end:54px;min-height:48px}
+/* 身份桌自带标题栏，聊天收起时仍为图鉴和首排武将留出触控区。 */
+.club-stage.with-social :deep(.identity-room) {--fh-header-min:46px}
+.club-stage.with-social:has(> .social-drawer:not(.social-open)) :deep(.identity-room .fh-header) {padding-inline-end:60px}
+/* 横屏交流使用并排布局，让手牌、计时及技能始终可见。 */
+@media (orientation:landscape) {
+  .club-stage.with-social:has(> .identity-room) {
+    --fh-discussion:clamp(214px,calc(100vw - 560px),320px);
+    background:#071e25;
+  }
+  .club-stage.with-social:has(> .social-drawer.social-open) :deep(.identity-room) {
+    min-height:0;
+    max-height:calc(100vw - var(--fh-discussion) - 1px);
+    align-self:center;
+  }
+  .club-stage.with-social:has(> .identity-room) :deep(.social-drawer.social-open) {
+    position:relative;
+    inset:auto;
+    width:var(--fh-discussion);
+    pointer-events:auto;
+  }
+  .club-stage.with-social:has(> .identity-room) :deep(.social-pane) {
+    height:min(100dvh,var(--social-visible,100dvh));
+    bottom:auto;
+    padding-left:0;
+    border-radius:0;
+  }
+  .club-stage.with-social:has(> .identity-room) :deep(.social-drawer.social-open .social-pane header button) {padding-inline:2px}
+}
 .club-stage.with-social :deep(.social-drawer.social-playing:not(.social-open)) {
   position:absolute;
   top:calc(env(safe-area-inset-top) + 2px);

@@ -1,0 +1,607 @@
+@container fh-table (width < 1050px) or (height < 630px) {
+  .fh-layout {
+    --fh-side: 19.7%;
+    --fh-bar: clamp(var(--fh-header-min, 32px), 9.8%, 46px);
+    --fh-footer: clamp(85px, 29%, 185px);
+    border: 1px solid var(--fh-line);
+    border-radius: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    font-size: clamp(12px, min(1.9cqw, 4.15cqh), 18px);
+  }
+  .fh-layout .fh-sidebar {
+    display: none;
+  }
+  .fh-header {
+    font-size: 1em;
+    gap: 0.44em;
+    padding: 0 0.65em;
+  }
+  .fh-header strong,
+  .fh-header .fh-book {
+    font-size: 0.98em;
+    padding: 0.15em 0.6em;
+  }
+  .fh-header .fh-round {
+    padding: 0 0.55em;
+  }
+  .fh-header .fh-motion {
+    font-size: 0.9em;
+  }
+  .fh-header .fh-header-log {
+    display: inline-flex;
+    gap: 0.2em;
+  }
+  .fh-header .fh-scene {
+    gap: 0.5em;
+  }
+  .fh-scene svg {
+    width: 4cqw;
+  }
+  .fh-header .fh-book-note {
+    display: none;
+  }
+  .fh-header .fh-book {
+    min-height: 82%;
+  }
+  .fh-battle .fh-seat,
+  .fh-eight .fh-battle .fh-seat {
+    width: clamp(82px, min(17.6cqw, 47cqh), 22%);
+    height: 32%;
+    --fh-radius: 0.55em;
+    --fh-plate-h: 23%;
+    font-size: clamp(12px, min(2cqw, 6.5cqh), 18px);
+  }
+  .fh-battle .fh-chair-1 {
+    left: 11.4%;
+    top: 29%;
+  }
+  .fh-battle .fh-chair-2 {
+    left: 31.5%;
+    top: 4%;
+  }
+  .fh-battle .fh-chair-3 {
+    left: 68.5%;
+    top: 4%;
+  }
+  .fh-battle .fh-chair-4 {
+    left: 88.6%;
+    top: 29%;
+  }
+  .fh-eight .fh-chair-1,
+  .fh-eight .fh-chair-7 {
+    top: 51%;
+  }
+  .fh-eight .fh-chair-2,
+  .fh-eight .fh-chair-6 {
+    top: 5%;
+  }
+  .fh-eight .fh-chair-1,
+  .fh-eight .fh-chair-2 {
+    left: 10.5%;
+  }
+  .fh-eight .fh-chair-6,
+  .fh-eight .fh-chair-7 {
+    left: 89.5%;
+  }
+  .fh-eight .fh-chair-3,
+  .fh-eight .fh-chair-4,
+  .fh-eight .fh-chair-5 {
+    top: 4%;
+  }
+  .fh-eight .fh-chair-3 {
+    left: 30%;
+  }
+  .fh-eight .fh-chair-4 {
+    left: 50%;
+  }
+  .fh-eight .fh-chair-5 {
+    left: 70%;
+  }
+  .fh-seat .fh-portrait {
+    border-width: 1px;
+    box-shadow:
+      0 0 0 1px #574220,
+      0 0 0 2px #efd597,
+      0 4px 7px #051313b8;
+  }
+  .fh-seat .fh-nameplate {
+    border-width: 1px;
+    inset: auto -1px -1px;
+  }
+  .fh-seat .fh-nameplate b {
+    letter-spacing: 0;
+  }
+  .fh-seat .fh-count {
+    font-size: 0.88em;
+  }
+  .fh-seat .fh-identity {
+    font-size: 0.86em;
+    border-width: 1px;
+  }
+  .fh-home .fh-identity {
+    left: 1%;
+    top: 1%;
+    padding: 0.12em 0.27em;
+  }
+  .fh-seat.fh-lord:not(.fh-home) .fh-identity {
+    top: -8%;
+    right: -6%;
+    padding: 0.15em 0.36em;
+  }
+  .fh-seat .fh-faction {
+    font-size: 0.87em;
+    min-width: 1.45em;
+  }
+  .fh-seat .fh-status {
+    font-size: clamp(10px, 0.8em, 15px);
+    top: 30%;
+    left: -4%;
+    right: auto;
+    padding: 0.11em 0.21em;
+  }
+  .fh-seat .fh-acting {
+    left: 2%;
+    bottom: 24%;
+    font-size: 0.71em;
+    padding: 0 0.14em;
+  }
+  .fh-seat .fh-life {
+    gap: 1px;
+    bottom: calc(var(--fh-plate-h) + 2%);
+  }
+  .fh-seat .fh-life i {
+    width: min(0.57em, 3.35cqh);
+    border-width: 1px;
+  }
+  .fh-seat .fh-high-hp i {
+    display: none;
+  }
+  .fh-seat .fh-high-hp b {
+    font-size: 0.86em;
+  }
+  .fh-home .fh-abilities {
+    height: 24%;
+  }
+  .fh-home.fh-many .fh-abilities {
+    height: 37%;
+    gap: 2px;
+  }
+  .fh-seat:not(.fh-home) .fh-abilities {
+    inset: 103.5% -4% auto;
+    gap: 0.18em;
+  }
+  .fh-seat:not(.fh-home) .fh-abilities button {
+    padding: 0.12em 0.22em;
+    border-width: 1px;
+    font-size: clamp(11px, 0.85em, 15px);
+    line-height: 1.15;
+    min-height: 1.36em;
+  }
+  .fh-seat.fh-many:not(.fh-home) .fh-abilities {
+    inset-inline: -8%;
+    gap: 1px;
+  }
+  .fh-seat.fh-many:not(.fh-home) .fh-abilities button {
+    padding-inline: 0.08em;
+    font-size: clamp(10px, 0.77em, 13px);
+  }
+  .fh-seat .fh-order,
+  .fh-seat .fh-target-icon {
+    top: 27%;
+    right: 0;
+    left: auto;
+  }
+  .fh-piles,
+  .fh-eight .fh-piles {
+    top: 2%;
+    left: 2%;
+    bottom: auto;
+    font-size: 0.8em;
+    gap: 0.24em;
+  }
+  .fh-eight .fh-piles {
+    left: unset;
+    right: 20.5%;
+    top: 49%;
+  }
+  .fh-piles .fh-pile {
+    gap: 0.2em;
+    min-width: 5em;
+    padding: 0.08em 0.3em;
+  }
+  .fh-piles .fh-emblem {
+    display: none;
+  }
+  .fh-battle:not(.fh-drafting) {
+    grid-template-rows: 46% minmax(0, 1fr) auto;
+  }
+  .fh-center {
+    /* 横屏公开牌更高，给倾斜和错落的牌角留出下沿。 */
+    margin: 0 20.5% max(6px, 2.6cqh);
+    justify-content: flex-start;
+    gap: 1%;
+  }
+  .fh-eight .fh-center.fh-harvest {
+    margin-inline-end: calc(20.5% + 4.6em);
+  }
+  .fh-center:has(.fh-extra) {
+    justify-content: center;
+  }
+  .fh-tip,
+  .fh-flow,
+  .fh-trick {
+    flex: 0 0 31%;
+  }
+  .fh-eight .fh-flow {
+    flex-basis: 16%;
+  }
+  .fh-tip {
+    padding: 0.12em 0.35em;
+    font-size: 0.82em;
+    border: 1px solid var(--fh-line);
+  }
+  .fh-tip > .fh-tip-button {
+    font-size: 1em;
+    padding: 0;
+    margin: 0;
+    gap: 0.25em;
+  }
+  .fh-tip-selected {
+    --fh-tip-lines: 1;
+  }
+  .fh-tip p {
+    font-size: 0.95em;
+    line-height: 1.2;
+    -webkit-line-clamp: var(--fh-tip-lines, 2);
+  }
+  .fh-flow > * {
+    padding: 0.1em 0.25em;
+    font-size: 0.77em;
+  }
+  .fh-flow span:not(:only-child) {
+    display: none;
+  }
+  .fh-trick .fh-table-card,
+  .fh-trick .fh-virtual,
+  .fh-extra .fh-extra-card {
+    height: 96%;
+  }
+  .fh-extra {
+    padding: 0.2em;
+    height: 100%;
+  }
+  .fh-extra .fh-extra-card {
+    min-width: 32px;
+  }
+  .fh-extra .fh-order {
+    width: 1.3em;
+    height: 1.3em;
+    right: 0;
+  }
+  .fh-split {
+    flex-direction: row;
+    padding: 0.1em;
+  }
+  .fh-split .fh-split-note {
+    display: none;
+  }
+  .fh-split select {
+    min-height: 32px;
+  }
+  .fh-commands {
+    padding-bottom: 0.8cqh;
+    margin-left: 20%;
+    width: 60%;
+    gap: 0.22em;
+  }
+  .fh-commands > p {
+    font-size: clamp(12px, 0.87em, 16px);
+    line-height: 1.3;
+  }
+  .fh-command-line {
+    height: 44px;
+    gap: 0.32em;
+  }
+  .fh-command-line > .fh-command,
+  .fh-command-line > strong,
+  .fh-command-line .fh-clock,
+  .fh-command-line:has(> button:nth-child(5)) > .fh-command {
+    min-width: 44px;
+    padding: 0 0.56em;
+    font-size: 0.94em;
+    height: 100%;
+    border-width: 1px;
+  }
+  .fh-command-line .fh-clock {
+    padding-left: 0;
+    gap: 0.25em;
+  }
+  .fh-command-line .fh-clock time {
+    height: 44px;
+    font-size: 1.32em;
+  }
+  .fh-command-line > .fh-command.fh-primary {
+    height: 100%;
+    font-size: 1.02em;
+    min-width: 4.6em;
+    border-width: 3px;
+  }
+  .fh-command-line .fh-alternative {
+    font-size: 0.92em;
+    max-width: 6.2em;
+  }
+  .fh-meter {
+    display: none;
+  }
+  .fh-bottom {
+    grid-template-columns: 18.8% minmax(0, 1fr) var(--fh-side);
+  }
+  .fh-armory {
+    grid-template-rows: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 2px;
+    margin: 0.3em;
+    gap: 2px;
+    border-radius: 0.45em;
+    border-width: 1px;
+  }
+  .fh-armory h3,
+  .fh-armory::before {
+    display: none;
+  }
+  .fh-slot {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    line-height: 1.22;
+    font-size: 0.83em;
+    border: 1px dashed #e0bf797d;
+    border-radius: 0.25em;
+  }
+  .fh-slot:has(button) .fh-emblem,
+  .fh-slot:has(button) .fh-slot-label,
+  .fh-slot .fh-slot-empty {
+    display: none;
+  }
+  .fh-slot .fh-gear {
+    width: 100%;
+    height: 100%;
+    padding: 0.15em;
+    font-size: 1em;
+    border: none;
+  }
+  .fh-hand-list .fh-hand-card {
+    min-width: min(58px, 57cqh);
+    border-radius: 0.3em;
+    width: clamp(min(14cqw, 50cqh), calc(94cqw / var(--fh-count)), 54cqh);
+  }
+  .fh-hand-list {
+    padding-inline: 2.5cqw;
+  }
+  .fh-hand-list.fh-wide .fh-hand-card {
+    width: 53cqh;
+  }
+  .fh-paper {
+    border-width: 1px;
+    border-radius: 0.3em;
+  }
+  .fh-paper b.fh-n5 {
+    font-size: 17cqw;
+  }
+  .fh-paper .fh-index {
+    font-size: 23cqw;
+  }
+  .fh-bottom .fh-expand-hand {
+    font-size: 12px;
+    min-height: 28px;
+  }
+  .fh-home {
+    font-size: 1.06em;
+    inset: 5%;
+    --fh-plate-h: 26%;
+  }
+  .fh-home .fh-life i {
+    width: 0.55em;
+  }
+  .fh-home.fh-many .fh-nameplate {
+    height: 39%;
+  }
+  .fh-home.fh-many .fh-life {
+    bottom: 41%;
+  }
+  .fh-home .fh-nameplate b {
+    font-size: 0.95em;
+  }
+  .fh-choose {
+    padding: 2cqh 2.2cqw;
+  }
+  .fh-mission h2,
+  .fh-wait h2 {
+    font-size: 1.13em;
+  }
+  .fh-mission p,
+  .fh-choose footer p {
+    font-size: 0.91em;
+  }
+  .fh-draft {
+    gap: 0.5em;
+  }
+  .fh-draft.fh-draft-eight {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .fh-draft article {
+    max-height: none;
+  }
+  .fh-draft .fh-candidate {
+    max-width: none;
+  }
+  .fh-draft .fh-candidate-name {
+    font-size: 0.96em;
+  }
+  .fh-draft .fh-candidate-details {
+    padding-inline: 0.1em;
+  }
+  .fh-choose footer .fh-lock.fh-primary {
+    height: 44px;
+    font-size: 1.1em;
+  }
+}
+@container fh-table (width < 700px) or (height < 345px) {
+  .fh-layout {
+    --fh-footer: 27.5%;
+  }
+  .fh-header .fh-scene {
+    letter-spacing: 0;
+  }
+  .fh-header .fh-scene svg,
+  .fh-header .fh-book .fh-emblem,
+  .fh-header .fh-header-log .fh-emblem {
+    display: none;
+  }
+  .fh-header .fh-round {
+    padding: 0 0.28em;
+  }
+  .fh-header .fh-header-log {
+    min-width: 38px;
+  }
+  .fh-center {
+    margin-inline: 20%;
+  }
+  .fh-command-line .fh-clock span {
+    display: none;
+  }
+  .fh-command-line .fh-clock {
+    padding: 0;
+    border: 0;
+  }
+  .fh-command-line .fh-clock time {
+    margin: 0;
+  }
+  .fh-command-line > .fh-command,
+  .fh-command-line:has(> button:nth-child(5)) > .fh-command {
+    padding: 0 0.36em;
+    font-size: 12px;
+  }
+  .fh-command-line > .fh-command.fh-primary {
+    min-width: 44px;
+  }
+  .fh-command-line .fh-alternative {
+    max-width: 5.5em;
+  }
+  .fh-tip p {
+    display: none;
+  }
+  .fh-tip > .fh-tip-button {
+    border: 0;
+  }
+  .fh-piles .fh-pile {
+    border: 0;
+    min-width: 0;
+  }
+  .fh-eight .fh-piles {
+    top: 47.5%;
+    gap: 0;
+  }
+  .fh-seat.fh-many:not(.fh-home) .fh-abilities {
+    inset-inline: -12%;
+  }
+  .fh-seat.fh-many:not(.fh-home) .fh-abilities button {
+    padding-inline: 0.08em;
+    font-size: 10px;
+  }
+  .fh-home.fh-pair .fh-nameplate {
+    padding-right: 52%;
+    font-size: 0.82em;
+  }
+  .fh-seat .fh-status {
+    top: 27%;
+  }
+  .fh-seat .fh-acting {
+    font-size: 10px;
+  }
+  .fh-slot {
+    font-size: 11px;
+  }
+}
+@container fh-table (width < 535px) and (orientation: landscape) {
+  .fh-header .fh-scene,
+  .fh-header strong {
+    display: none;
+  }
+  .fh-header .fh-round {
+    border: none;
+  }
+  .fh-battle .fh-seat,
+  .fh-eight .fh-battle .fh-seat {
+    width: 17.6cqw;
+    font-size: 10px;
+  }
+  .fh-seat:not(.fh-home) .fh-abilities button {
+    font-size: 10px;
+    padding: 1px;
+  }
+  .fh-command-line > .fh-command {
+    padding: 0 2px;
+    font-size: 11px;
+  }
+  .fh-layout .fh-hand-list .fh-hand-card {
+    min-width: 30px;
+    width: clamp(30px, calc(78cqw / var(--fh-count)), 54cqh);
+  }
+  .fh-tip:not(.fh-tip-selected) {
+    visibility: hidden;
+  }
+  .fh-piles {
+    font-size: 10px;
+  }
+  .fh-command-line {
+    gap: 1px;
+    overflow-x: auto;
+    justify-content: safe center;
+  }
+}
+@container fh-table (orientation: portrait) {
+  .fh-layout {
+    --fh-bar: 0px;
+    display: block;
+  }
+  .fh-layout > :not(.fh-rotate) {
+    display: none;
+  }
+  .fh-layout .fh-rotate {
+    display: flex;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 1rem;
+    background: radial-gradient(ellipse at 50% 40%, #16494e, #051c21);
+    color: #fff2cc;
+    padding: 1.6rem;
+    text-align: center;
+  }
+  .fh-rotate .fh-emblem {
+    width: 3em;
+    height: 3em;
+    color: var(--fh-gold);
+    transform: rotate(35deg);
+  }
+  .fh-rotate h2 {
+    font-size: 1.4rem;
+  }
+  .fh-rotate p {
+    font: 500 1rem / 1.5 var(--fh-sans);
+  }
+  .fh-rotate time {
+    font-size: 2rem;
+    color: #ffe89d;
+  }
+  .fh-rotate button {
+    border: 1px solid var(--fh-line);
+    border-radius: 2rem;
+    height: 44px;
+    padding: 0 1rem;
+  }
+}

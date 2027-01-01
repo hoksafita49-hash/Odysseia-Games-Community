@@ -33,6 +33,7 @@ export function validTeam(
   actor: string,
   members: unknown,
   capacity: unknown,
+  game?: unknown,
 ): value is Team {
   if (
     !record(value) ||
@@ -50,7 +51,7 @@ export function validTeam(
     memberIds.length === members &&
     typeof capacity === "number" &&
     Number.isInteger(capacity) &&
-    capacity <= 5 &&
+    (game === "fh8" ? capacity === 8 : game === "fh5" ? capacity === 5 : capacity <= 5) &&
     memberIds.length <= capacity &&
     memberIds.every(isId) &&
     memberIds.includes(actor) &&
@@ -92,7 +93,12 @@ export function validTeam(
         Number.isSafeInteger(p.expiresAt) &&
         Number(p.expiresAt) > 0,
     ) &&
-    new Set(pending.map((p) => p.id)).size === pending.length
+    new Set(pending.map((p) => p.id)).size === pending.length &&
+    ((game !== "fh5" && game !== "fh8") ||
+      memberIds.length +
+        pending.filter((p) => p.expiresAt > Date.now() / 1000).length +
+        (value.publicSlots ?? 0) <=
+        capacity)
   );
 }
 
@@ -222,7 +228,7 @@ export function teamPanels<Result>(
     if (
       !record(result) ||
       result.status !== "ok" ||
-      !validTeam(result.team, actorId, result.members, result.capacity) ||
+      !validTeam(result.team, actorId, result.members, result.capacity, result.game) ||
       result.team.id !== teamId ||
       !(await permitted())
     ) {

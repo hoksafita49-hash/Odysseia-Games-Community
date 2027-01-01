@@ -10,8 +10,8 @@ import sqlite3
 import tarfile
 
 from builder import Build, settings
-from gate import Gate, Trust, digest
-from source import SCHEMA
+from gate import Gate, Trust, digest, require
+from source import SCHEMA, SEVEN_SCHEMA
 
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -62,9 +62,12 @@ class Fixture:
             name: (PROJECT / name).read_bytes() for name in
             ("pnpm-lock.yaml", "LICENSE", "docs/licenses/server.txt", "docs/licenses/browser.txt")
         }
-        for path in (PROJECT / "packages/database").rglob("*.sql"):
-            if "node_modules" not in path.parts:
-                self.inputs[path.relative_to(PROJECT).as_posix()] = path.read_bytes()
+        # 模拟审核整棵源码树，不能只读取六款打包器拣出的 SQL。
+        for path in (PROJECT / "packages/database").rglob("*"):
+            name = path.relative_to(PROJECT)
+            if ("node_modules" not in name.parts and path.name.lower().endswith(".sql")
+                    and path.is_file()):
+                self.inputs[name.as_posix()] = path.read_bytes()
         self.tree(PRE_TREE, {"main.ts": b"// before\nrun(1)\n"})
         self.tree(TREE, {"main.ts": b"run(2)\n"})
 
@@ -112,17 +115,19 @@ def tar(entries, gz=False):
 
 
 def simulate_build(ticket, origin, image, *, metadata=None, web=None, notices=None,
-                   source_digest=None):
+                   source_digest=None, extra_runtime=None):
     # 只在演练引用本地打包器，运行件全为合成，不执行任何归档中的程序。
     path = PROJECT / "deploy/community/vps/production/release.py"
     spec = importlib.util.spec_from_file_location("rehearsal_pack", path)
     pack = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pack)
+    require((pack.SCHEMA, pack.SEVEN_SCHEMA) == (SCHEMA, SEVEN_SCHEMA), "打包器迁移摘要不符")
     source = source_digest or digest(b"fixture archive")
     manifest = {"catalog": "six", "schema": "007", "lock": pack.LOCK, "head": ticket.sha,
                 "tree": ticket.tree, "inputs": source, "entries": pack.ENTRIES, **(metadata or {})}
     files = {entry: b"fixture" for entry in pack.ENTRIES.values()}
     files["lib/p0/package.json"] = b"{}"
+    files.update(extra_runtime or {})
     source_url = settings(ticket, origin, image)["ODYSSEIA_SOURCE_URL"]
     client_files = dict(web or {
         "./index.html": b'<script type="module" src="/assets/main.js"></script>',

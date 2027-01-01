@@ -13,6 +13,7 @@ const fields = (x, ...names) =>
   names.every((key) => Object.hasOwn(x, key));
 const fail = (code = "BAD_COMMAND") => ({ ok: false, code });
 const member = (r, id) => r?.members.find((p) => p.id === id);
+const isFenghuo = (game) => game === "fh5" || game === "fh8";
 const waitingIdle = 30 * 60_000;
 const seatGrace = (r, m) => (!r.snapshot && m.seat === r.host ? 120_000 : 60_000);
 // 头像只来自已验证资料。炸弹猫的席位使用头像，其余房型保持原显示字段。
@@ -79,7 +80,7 @@ function valid(c, games) {
 }
 
 // 只从空席投影挑选公开桌面。房号、局号、操作版本和订阅代次都留在宿主。
-function publicTable(game, v, d1SeatActions) {
+function publicTable(game, v, d1SeatActions, port) {
   if ("viewerSeat" in v || "seat" in v) return null;
   const pick = (data, keys, optional = []) => {
     const result = {};
@@ -91,6 +92,9 @@ function publicTable(game, v, d1SeatActions) {
     return result;
   };
   switch (game) {
+    case "fh5":
+    case "fh8":
+      return port.publicView(v);
     case "x1":
       if ("pending" in v || "legal" in v) return null;
       return pick(v, "red turn check clocks seconds board line ruling result");
@@ -150,7 +154,7 @@ export function launchRooms(plan, port) {
 export function launchCollection(entries) {
   const byGame = new Map(),
     byFormat = new Map();
-  const sizes = { x1: 2, d1: 3, m1: 4, m2: 4, fuse: 5, fog: 4 };
+  const sizes = { x1: 2, d1: 3, m1: 4, m2: 4, fuse: 5, fog: 4, fh5: 5, fh8: 8 };
   for (const {
     plan: { game, count },
     port,
@@ -163,7 +167,8 @@ export function launchCollection(entries) {
     )
       throw Error("免费房装配重复或不匹配");
     const format = "free-v2/" + game;
-    const party = game === "fuse" || game === "fog";
+    // 这几类牌桌使用引擎时钟与固定的本局席号。离席另行归档，不重排存活者。
+    const party = game === "fuse" || game === "fog" || isFenghuo(game);
     const route = Object.freeze({
       game,
       count,
@@ -333,6 +338,32 @@ export function launchCollection(entries) {
         throw Error("房间局面与持久修订不符");
       return match;
     }
+    // 原始席位与活跃占席分开。离桌后允许另开新桌，旧局不能以另一个账户补位。
+    function checkLineup(r, match) {
+      const { game, count, port } = route(r);
+      if (!match || !isFenghuo(game)) {
+        if (r.fenghuoLineup !== undefined) throw Error("房间仍携带上局参局记录");
+        return;
+      }
+      const rows = r.fenghuoLineup;
+      if (
+        !Array.isArray(rows) ||
+        rows.length !== count ||
+        !rows.every((p) => fields(p, "seat", "id")) ||
+        new Set(rows.map((p) => p.id)).size !== count
+      )
+        throw Error("烽火三国原席记录缺失或重复");
+      for (const [seat, original] of rows.entries()) {
+        const current = r.members.find((m) => m.seat === seat);
+        const left = port.wonSeat(match.s, seat);
+        if (
+          !uuid(original.id) ||
+          original.seat !== seat ||
+          (current ? current.id !== original.id || left : !match.result && !left)
+        )
+          throw Error("烽火三国原席与当前占席不一致");
+      }
+    }
     function remember(r, s) {
       const { port } = route(r);
       const timer = port.timer(s);
@@ -365,6 +396,28 @@ export function launchCollection(entries) {
     // 组队占用原房的唯一席位。只有本人网页经过会话及个人入口校验后才算上线。
     const reservation = Symbol("Discord 预留");
     const onlineSeat = (m) => !m.reservation && m.until === null && !m.offline;
+    // 仅供同一服务端按已认证的账户、原房和本局调用。读取已提交状态，不推进时钟。
+    function identityAllowed(owner, roomId, gameId, speak) {
+      if (
+        !started ||
+        closing ||
+        closed ||
+        !gameId ||
+        reserved.has(owner) ||
+        isolated.has(roomId) ||
+        placing.has(owner)
+      )
+        return false;
+      const r = rooms.get(roomId);
+      if (!r || r.gameId !== gameId || r.pause !== null) return false;
+      const me = member(r, owner);
+      if (!me || !onlineSeat(me) || r.fenghuoLineup?.[me.seat]?.id !== owner) return false;
+      const { game, port } = route(r);
+      if (!isFenghuo(game)) return false;
+      const match = inspect(r);
+      if (!match || match.result) return false;
+      return speak ? port.identitySpeech(match.s, me.seat) : port.identityAlive(match.s, me.seat);
+    }
     function step(r, next) {
       if (!next) return false;
       const { port } = route(r);
@@ -491,7 +544,9 @@ export function launchCollection(entries) {
         r.waitingUntil = r.at + waitingIdle;
       const ids = new Set([...(old?.members ?? []), ...r.members].map((m) => m.id));
       // 只冻结公开座位字段，绝不缓存任何受众的私有帧。公开窗推进时一并揭晓。
-      const state = inspect(r)?.s;
+      const match = inspect(r);
+      checkLineup(r, match);
+      const state = match?.s;
       const masked = state && port.concealDeparture?.(state);
       if (!masked || r.mask?.version !== port.version(state)) delete r.mask;
       const departed = old?.members.filter((m) => !member(r, m.id)) ?? [];
@@ -538,6 +593,10 @@ export function launchCollection(entries) {
         event: { kind, game, at: r.at, gameId: r.gameId, seq: r.snapshot?.stateVersion ?? null },
         receipts,
       };
+      // 终局随房间修订在同一事务里只记录一次。全员离开时快照会删除，参局资格仍可核对。
+      if (isFenghuo(game) && match?.result && (old?.gameId !== r.gameId || !inspect(old)?.result)) {
+        record.event.fenghuo = { result: match.result, lineup: r.fenghuoLineup };
+      }
       // 跨玩法收拢空席时，按新的席号升序写库，避免旧低位还没腾出。
       if (kind === "change") record.members.sort((a, b) => a.seat - b.seat);
       function publish() {
@@ -577,7 +636,7 @@ export function launchCollection(entries) {
     // 象棋只取主钟。工坊选人和给牌期间只取对应受众的公开截止。
     function deadlineFor(r, match, game, frame) {
       if (r.pause !== null) return null;
-      return game === "fuse" ? frame.view.deadline : match.mainDeadline;
+      return game === "fuse" || isFenghuo(game) ? frame.view.deadline : match.mainDeadline;
     }
     // 纯内部读取已提交的局面。调用方另行核验本局观战资格，不借用任何玩家绑定。
     function spectatorView(roomId, d1SeatActions = true) {
@@ -589,7 +648,7 @@ export function launchCollection(entries) {
       if (!r.snapshot) return null;
       try {
         const match = inspect(r);
-        const { game } = route(r);
+        const { game, port } = route(r);
         const frame = projectSeat(r, match, null, at)?.frame;
         if (
           frame?.game !== game ||
@@ -599,7 +658,7 @@ export function launchCollection(entries) {
           (game === "fog" && frame.view.roomId !== r.id)
         )
           return null;
-        const view = publicTable(game, frame.view, d1SeatActions);
+        const view = publicTable(game, frame.view, d1SeatActions, port);
         if (!view) return null;
         const clock = { now: at, deadline: deadlineFor(r, match, game, frame) };
         return structuredClone({
@@ -706,14 +765,16 @@ export function launchCollection(entries) {
             ? { change: { game: r.change.game, approved: [...r.change.approved] } }
             : {}),
           summary: port.summary(match.result, me.seat),
-          ...(party
-            ? {
-                partyResult: {
-                  winner: match.result.winner,
-                  ...(port.outcome?.(match.s) ?? { paint: null }),
-                },
-              }
-            : {}),
+          ...(isFenghuo(game)
+            ? { fenghuoResult: structuredClone(match.result) }
+            : party
+              ? {
+                  partyResult: {
+                    winner: match.result.winner,
+                    ...(port.outcome?.(match.s) ?? { paint: null }),
+                  },
+                }
+              : {}),
           ...(rocket ? { doudizhuRocket: finish } : {}),
           ...(bomb ? { doudizhuBomb: finish } : {}),
           ...(mahjongWin ? { mahjongWin } : {}),
@@ -959,6 +1020,7 @@ export function launchCollection(entries) {
       const host = r.members.find((m) => m.seat === r.host);
       r.format = next.format;
       r.snapshot = r.gameId = null;
+      delete r.fenghuoLineup;
       r.epoch++;
       r.locator = locator();
       delete r.recruitUntil;
@@ -1035,7 +1097,10 @@ export function launchCollection(entries) {
             },
           ],
         };
-        if (token?.offers?.length && !manage(r, r.members[0], { ...token, op: "invite" }))
+        if (
+          token?.offers?.length &&
+          !manage(r, r.members[0], { ...token, op: "invite", game: c.game })
+        )
           return fail("ROOM_UNAVAILABLE");
         await save(r, "create", receipts);
         return ok(id);
@@ -1106,7 +1171,12 @@ export function launchCollection(entries) {
         if (selected !== exits) exits.splice(0, exits.length, ...selected);
         if (deferred) exits = [];
         if (leaving.length) remove(r, leaving);
-        if (!port.finish(next.state) && port.version(next.state) === before) privateOwner = id;
+        if (
+          !port.finish(next.state) &&
+          port.version(next.state) === before &&
+          !(isFenghuo(game) && leaving.length)
+        )
+          privateOwner = id;
       } else if (c.type === "leave") {
         if (access) {
           const previous = await replay();
@@ -1153,6 +1223,7 @@ export function launchCollection(entries) {
           if (unanimous) {
             // 有人已离桌，余席都确认才回等待室补人。
             r.snapshot = r.gameId = null;
+            delete r.fenghuoLineup;
             delete r.recruitUntil;
             delete r.recruitVersion;
             r.locator = locator();
@@ -1215,6 +1286,10 @@ export function launchCollection(entries) {
               });
             r.host = host.seat;
           }
+          if (isFenghuo(game))
+            r.fenghuoLineup = r.members
+              .map(({ id, seat }) => ({ id, seat }))
+              .sort((a, b) => a.seat - b.seat);
           if (!step(r, port.init(r.gameId, { now: r.at, random: randomInt }, r.members.length)))
             throw Error("开局失败");
         } else me.ready = ready;
@@ -1227,6 +1302,12 @@ export function launchCollection(entries) {
     function heldOffers(r, revision) {
       return (r.offers ?? []).filter(
         (o) => o.until > clock() && (!revision || o.revision === revision),
+      );
+    }
+    function uniqueOffers(offers) {
+      return (
+        new Set(offers.map((o) => o.target)).size === offers.length &&
+        new Set(offers.map((o) => o.reference)).size === offers.length
       );
     }
     function access(r, revision) {
@@ -1296,6 +1377,9 @@ export function launchCollection(entries) {
     function manage(r, me, change) {
       if (me.seat !== r.host || r.awaitingHost) return false;
       // 房主变更、退队、加人都可能比按钮更早入队。仅以实际出队时的状态裁定。
+      const currentGame = route(r).game;
+      if ((change.game !== undefined || isFenghuo(currentGame)) && change.game !== currentGame)
+        return false;
       const { op, revision } = change;
       const { pending, remaining, recruitUntil } = access(r, revision);
       if (op === "social") {
@@ -1339,7 +1423,9 @@ export function launchCollection(entries) {
           )
         )
           return false;
-        r.offers = pending.concat(change.offers);
+        const offered = pending.concat(change.offers);
+        if (isFenghuo(route(r).game) && !uniqueOffers(offered)) return false;
+        r.offers = offered;
       } else if (op === "cancelInvite" || op === "decline") {
         r.offers = pending.filter(
           (o) =>
@@ -1510,6 +1596,7 @@ export function launchCollection(entries) {
           )
             throw Error("房间日志结构或停点无效");
           const match = r.snapshot ? remember(r, port.restore(r.snapshot)) : null;
+          checkLineup(r, match);
           const bindings = [...r.members, ...r.held];
           const size = party && match ? port.playerCount(match.s) : count;
           if (
@@ -1523,6 +1610,7 @@ export function launchCollection(entries) {
                 r.gameId ||
                 !r.source ||
                 r.offers.length + bindings.length > size ||
+                (isFenghuo(route(r).game) && !uniqueOffers(r.offers)) ||
                 r.offers.some(
                   (o) =>
                     !o ||
@@ -1616,6 +1704,17 @@ export function launchCollection(entries) {
             } else m.until ??= r.at + seatGrace(r, m);
           }
           try {
+            // 恢复时尚无接回的连接。同步引擎在线状态，不改变命令版和原截止。
+            const { game, port } = route(r);
+            if (timed && isFenghuo(game)) {
+              for (const m of r.members) {
+                const next = port.presence(inspect(r).s, m.seat, "offline", {
+                  now: r.at,
+                  random: randomInt,
+                });
+                if (next) step(r, next);
+              }
+            }
             await save(r, "resume");
           } catch {
             isolate(old.id, [], "恢复");
@@ -1627,9 +1726,14 @@ export function launchCollection(entries) {
       },
       view,
       spectatorView,
+      identityAlive: (owner, roomId, gameId) => identityAllowed(owner, roomId, gameId, false),
+      identitySpeech: (owner, roomId, gameId) => identityAllowed(owner, roomId, gameId, true),
       // 仅供同进程 Bot 入口读取。私有响应窗沿用玩家可见的成员信息，不读取手牌。
       directory(online, allowWatch = false) {
-        const watch = viaDiscord && allowWatch && byGame.size === 6;
+        const watch =
+          viaDiscord &&
+          allowWatch &&
+          ["x1", "d1", "m1", "m2", "fuse", "fog"].every((game) => byGame.has(game));
         function mayWatch(id) {
           return watch && !unavailable(id) && !owned(id) && !held(id) && !placing.has(id);
         }
@@ -1759,7 +1863,11 @@ export function launchCollection(entries) {
                 seat: m.seat,
                 watching: false,
                 online: onlineSeat(p ?? m),
-                alive: !playing || !port.wonSeat?.(match.s, m.seat),
+                alive:
+                  !playing ||
+                  (isFenghuo(game)
+                    ? r.fenghuoLineup?.[m.seat]?.id === actorId && port.inPlay(match.s, m.seat)
+                    : !port.wonSeat?.(match.s, m.seat)),
               };
             });
             const actor = participants.find((p) => p.actorId === id);
@@ -1923,8 +2031,9 @@ export function launchCollection(entries) {
               change.distinct,
             );
           },
-          leave(id, teamId, disband, current) {
+          leave(id, teamId, disband, current, game) {
             return changeTeam(id, teamId, "leave", current, (r, me) => {
+              if (game !== route(r).game) return false;
               if (disband && me.seat !== r.host) return false;
               remove(r, disband ? r.members.map((m) => m.seat) : [me.seat]);
               return true;
@@ -1985,6 +2094,12 @@ export function launchCollection(entries) {
         }
         if (viaDiscord && c.type === "create" && !current.source)
           return Promise.resolve(fail("UNAUTHORIZED"));
+        if (
+          (c.type === "create" || c.type === "change") &&
+          isFenghuo(c.game) &&
+          (current.launchOnly || current.sixOnly)
+        )
+          return Promise.resolve(fail("ROOM_UNAVAILABLE"));
         const id = player.id;
         if (unavailable(id) || placing.has(id)) return Promise.resolve(fail("UNAVAILABLE"));
         const room = owned(id);

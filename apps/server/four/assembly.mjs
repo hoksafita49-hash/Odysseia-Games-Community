@@ -66,6 +66,20 @@ export async function assembleSix(options) {
   return assemble([...routes, ...partyRoutes()]);
 }
 
+// 仅隔离七款入口装入新引擎。四款与六款的产物不需要携带新包或新适配器。
+export async function assembleSeven(options) {
+  const routes = await loadRoutes(options);
+  const { partyRoutes } = await import("./party.mjs");
+  const { fenghuoPort } = await import("./fenghuo-port.mjs");
+  const api = await import("@odysseia/fenghuo-sanguo");
+  return assemble([
+    ...routes,
+    ...partyRoutes(),
+    { plan: { game: "fh5", count: 5 }, port: fenghuoPort(api, 5) },
+    { plan: { game: "fh8", count: 8 }, port: fenghuoPort(api, 8) },
+  ]);
+}
+
 function assemble(routes) {
   const create = launchCollection(routes);
   const offers = Object.freeze(
@@ -79,6 +93,7 @@ function assemble(routes) {
     ),
   );
   const launch = Object.freeze(offers.slice(0, entries.length));
+  const six = Object.freeze(offers.slice(0, entries.length + 2));
   const factory = (...args) => {
     const runtime = create(...args);
     const command = runtime.command.bind(runtime);
@@ -86,7 +101,8 @@ function assemble(routes) {
       const sync = input?.type === "sync";
       const reply = await command(player, input, current);
       // 保留未刷新的首发客户端。只裁本次目录，开桌和入席仍按服务端装配、身份和区域判断。
-      return sync && reply.ok ? { ...reply, offers: current.launchOnly ? launch : offers } : reply;
+      if (!sync || !reply.ok) return reply;
+      return { ...reply, offers: current.launchOnly ? launch : current.sixOnly ? six : offers };
     };
     return runtime;
   };

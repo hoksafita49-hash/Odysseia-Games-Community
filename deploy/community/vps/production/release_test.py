@@ -81,7 +81,7 @@ class Release(unittest.TestCase):
                          'apps/bot/assets/panel-banner.png', 'LICENSE', 'docs/licenses/server.txt',
                          *('apps/server/four/'+name+'.mjs' for name in r.MODULES)]:
             data[filename] = b'fixture'
-        for module in ['apps/server/six', 'apps/bot/private-policy', 'apps/bot/config/authorization',
+        for module in ['apps/server/six', 'apps/server/seven', 'apps/bot/private-policy', 'apps/bot/config/authorization',
                        'packages/database/index', 'packages/database/web', 'packages/database/party',
                        'games/bluff-deck/fog-harbor', 'games/bomb-party/round']:
             first, second, name = module.split('/', 2)
@@ -89,6 +89,7 @@ class Release(unittest.TestCase):
             put(self.root/f'{first}/{second}/dist/{name}.js', b'export {};')
         for extra in ['apps/server/src/main.ts', 'apps/bot/src/preview.ts',
                       'packages/database/src/cli.ts', 'apps/server/src/internal.d.ts',
+                      'apps/server/four/fenghuo-port.mjs', 'games/fenghuo-sanguo/src/index.ts',
                       'packages/database/migrations/006_wallet.sql', 'apps/web/src/preview.ts']:
             data[extra] = b'not a runtime module'
         schema = {f'packages/database/{scope}/00{n}_sample.sql': str(n).encode()
@@ -130,6 +131,9 @@ class Release(unittest.TestCase):
             self.assertTrue(set(ENTRIES.values()) <= m['files'].keys())
             self.assertFalse(any('/src/' in p or p.endswith(('/main.js', '/preview.js', '/cli.js',
                                                              '/unused.js')) for p in m['files']))
+            self.assertNotIn('apps/server/dist/seven.js', m['files'])
+            self.assertNotIn('apps/server/four/fenghuo-port.mjs', m['files'])
+            self.assertFalse(any(p.startswith('games/fenghuo-sanguo/') for p in m['files']))
             self.assertEqual(set(tar.getnames()), m['files'].keys() | m['links'].keys() | {'manifest.json'})
             for path, target in m['links'].items():
                 link = tar.getmember(path)

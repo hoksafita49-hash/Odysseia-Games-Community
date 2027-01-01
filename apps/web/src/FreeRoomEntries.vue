@@ -1,17 +1,29 @@
 <script setup lang="ts">
 import { GameButton, GameDialog } from "@odysseia/ui";
-import { computed, ref, watch } from "vue";
-import { type FreeGame, type FreeGameId, type FreeRoomHost, freeGames } from "./free-rooms.js";
+import { computed, inject, ref, watch } from "vue";
+import { fenghuoCatalogKey, fenghuoCoverKey } from "./free-room.js";
+import {
+  allFreeGames,
+  type FreeGame,
+  type FreeGameId,
+  type FreeRoomHost,
+  isIdentityGame,
+  lobbyGames,
+} from "./free-rooms.js";
 
 const props = defineProps<{ host: FreeRoomHost; locked: boolean; viaDiscord?: boolean }>();
 const emit = defineEmits<{ tone: [] }>();
-// 首发入口没有派对桌。只在同版服务端实际提供时展示其卡片和建房选项。
-const catalog = computed(() =>
-  freeGames.filter(({ id }) => (id !== "FOG" && id !== "FUSE") || available(id)),
-);
+const FenghuoCatalog = inject(fenghuoCatalogKey, null);
+const cover = inject(fenghuoCoverKey, "");
+const browsing = ref(false);
+const catalog = computed(() => lobbyGames(props.host.available));
+const sizes = computed(() => catalog.value.identity.map((g) => g.seats).join(" / "));
 const selected = ref<FreeGameId>();
 const status = ref<"idle" | "pending" | "declined" | "unknown" | "opened">("idle");
-const game = computed(() => catalog.value.find((g) => g.id === selected.value));
+const game = computed(() => allFreeGames.find((g) => g.id === selected.value));
+const chosen = computed(() =>
+  isIdentityGame(selected.value) ? catalog.value.identity[0]?.id : selected.value,
+);
 const waiting = computed(() => {
   const seconds = props.host.createWait;
   return seconds ? `Discord 身份核验暂时限流，请在 ${seconds} 秒后重试建房。无需重新登录。` : "";
@@ -29,7 +41,7 @@ function available(id: FreeGameId) {
 function choose(item: FreeGame) {
   if (blocked.value || !available(item.id)) return;
   selected.value = item.id;
-  emit("tone");
+  if (!isIdentityGame(item.id)) emit("tone");
 }
 watch(selected, () => {
   if (status.value === "declined") status.value = "idle";
@@ -48,24 +60,29 @@ async function confirm() {
 </script>
 
 <template>
-  <article v-for="item in catalog" :key="item.id" class="free-entry">
-    <div v-if="viaDiscord" class="art" :style="{ '--col': item.col, '--row': item.row }" aria-hidden="true"></div>
+  <article v-for="item in catalog.games" :key="item.id" class="free-entry" :class="{ 'identity-game': isIdentityGame(item.id) }">
+    <div v-if="viaDiscord" class="art" :style="{ '--col': item.col, '--row': item.row }" aria-hidden="true">
+      <img v-if="isIdentityGame(item.id)" :src="cover" alt="" />
+    </div>
     <button v-else
       type="button" class="art" :style="{ '--col': item.col, '--row': item.row }"
-      :aria-label="'选择' + item.name" aria-haspopup="dialog"
+      :aria-label="`选择${item.name}`" aria-haspopup="dialog"
       :disabled="blocked || !available(item.id)" @click="choose(item)"
-    ></button>
+    ><img v-if="isIdentityGame(item.id)" :src="cover" alt="" /></button>
     <div class="caption">
       <div>
         <h2>{{ item.name }}</h2>
-        <small>{{ item.seats }} 人 · {{ available(item.id) ? '免费私房' : '暂未开放' }}</small>
+        <small>{{ isIdentityGame(item.id) ? sizes : item.seats }} 人 · {{ available(item.id) ? '免费私房' : '暂未开放' }}</small>
       </div>
+      <GameButton v-if="FenghuoCatalog && isIdentityGame(item.id)" variant="quiet"
+        aria-label="烽火三国规则与图鉴" aria-haspopup="dialog" @click="browsing = true">规则与图鉴</GameButton>
       <GameButton v-if="!viaDiscord"
-        :aria-label="item.name + '创建房间'" aria-haspopup="dialog"
+        :aria-label="`${item.name}创建房间`" aria-haspopup="dialog"
         :disabled="blocked || !available(item.id)" @click="choose(item)"
       >创建房间</GameButton>
     </div>
   </article>
+  <FenghuoCatalog v-if="browsing && FenghuoCatalog && catalog.identity.length" @close="browsing=false" />
   <p v-if="!game && status === 'unknown'" role="alert" class="free-message">
     创建结果尚未确认，请先同步房间进度。
   </p>
@@ -74,12 +91,20 @@ async function confirm() {
   <GameDialog v-if="game && !viaDiscord" title="创建私人房间" @close="selected = undefined">
     <fieldset class="free-picker" :disabled="blocked">
       <legend>选择玩法</legend>
-      <label v-for="item in catalog" :key="item.id" :class="{ chosen: selected === item.id }">
-        <input v-model="selected" type="radio" name="free-game" :value="item.id" :disabled="!available(item.id)" />
+      <label v-for="item in catalog.games" :key="item.id" :class="{ chosen: chosen === item.id }">
+        <input type="radio" name="free-game" :checked="chosen === item.id" :value="item.id" :disabled="!available(item.id)" @change="selected = item.id" />
         <span>{{ item.name }}</span>
-        <small>{{ available(item.id) ? item.seats + ' 人' : '未开放' }}</small>
+        <small>{{ available(item.id) ? `${isIdentityGame(item.id) ? sizes : item.seats} 人` : '未开放' }}</small>
       </label>
     </fieldset>
+    <fieldset v-if="isIdentityGame(selected)" class="free-picker identity-picker" :disabled="blocked">
+      <legend>选择身份局人数</legend>
+      <label v-for="item in catalog.identity" :key="item.id" :class="{ chosen: selected === item.id }">
+        <input v-model="selected" type="radio" name="identity-size" :value="item.id" />
+        {{ item.seats }} 人
+      </label>
+    </fieldset>
+    <p v-if="isIdentityGame(selected)">全员到齐并准备后开局，请横屏游玩。</p>
     <p aria-live="polite">{{ game.name }} · {{ game.seats }} 人免费私房，不涉及金币和排名。</p>
     <p v-if="status === 'unknown'" role="alert">创建结果尚未确认，请先同步房间进度。</p>
     <p v-else-if="!available(game.id)" role="alert">该玩法暂未开放，请重新选择。</p>
@@ -97,12 +122,36 @@ async function confirm() {
 .free-entry {
   min-width: 0;
 }
+.free-entry .art:disabled {
+  cursor: default;
+}
+.identity-game {
+  grid-column: 1 / -1;
+}
+.identity-game .art::before {
+  display: none;
+}
+.identity-game .art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  inset: 0;
+}
+.club .shelf .identity-game:not(:first-child) .art {
+  aspect-ratio: 4.36;
+  min-height: 132px;
+}
+.identity-game .caption > div {
+  margin-right: auto;
+}
+.identity-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
 .free-entry .caption {
   flex-wrap: wrap;
   gap: 8px;
-}
-.free-entry .art:disabled {
-  cursor: default;
 }
 .free-message {
   grid-column: 1 / -1;

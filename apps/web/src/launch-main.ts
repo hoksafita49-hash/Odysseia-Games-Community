@@ -1,6 +1,11 @@
 import { createApp } from "vue";
 import App from "./App.vue";
 import {
+  type FenghuoComponents,
+  fenghuoCatalogKey,
+  fenghuoCoverKey,
+  fenghuoOutcomeKey,
+  fenghuoTableKey,
   freeSessionKey,
   type Offer,
   type OutcomeComponent,
@@ -27,14 +32,29 @@ export function mountSixClub(table: PartyComponent, outcome: OutcomeComponent) {
   return mount("six", table, outcome);
 }
 
+export function mountSevenClub(
+  table: PartyComponent,
+  outcome: OutcomeComponent,
+  fenghuo: FenghuoComponents,
+) {
+  return mount("seven", table, outcome, fenghuo);
+}
+
 function mount(
-  game: Offer["game"] | "four" | "six",
+  game: Offer["game"] | "four" | "six" | "seven",
   table?: PartyComponent,
   outcome?: OutcomeComponent,
+  fenghuo?: FenghuoComponents,
 ) {
   const app = createApp(App, { gateway });
   if (table) app.provide(partyTableKey, table);
   if (outcome) app.provide(partyOutcomeKey, outcome);
+  if (fenghuo) {
+    app.provide(fenghuoTableKey, fenghuo.table);
+    app.provide(fenghuoOutcomeKey, fenghuo.outcome);
+    app.provide(fenghuoCatalogKey, fenghuo.catalog);
+    app.provide(fenghuoCoverKey, fenghuo.cover);
+  }
   app.provide(freeSessionKey, (recheck, originalOnly) => useRoom(recheck, originalOnly, game));
   app.mount("#app");
   return app;

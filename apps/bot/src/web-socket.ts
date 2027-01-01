@@ -3,11 +3,11 @@ import { chmod, lstat, readdir, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import process from "node:process";
 import type { AreaRules } from "./access.js";
-import { type FriendResult, friendGames } from "./cards.js";
+import type { FriendResult } from "./cards.js";
 import { isId } from "./config.js";
 import { record } from "./discord-rest.js";
 import type { BotPorts } from "./live-types.js";
-import { invitees } from "./lobby.js";
+import { games, invitees } from "./lobby.js";
 import { panelBinding } from "./panel-binding.js";
 import { isTeamId } from "./team-panels.js";
 import { createWebBridge, type WebBatch } from "./web-bridge.js";
@@ -71,7 +71,7 @@ export async function dispatchWeb(
     return area ? { ok: true, area } : denied;
   }
   const { teamId, revision, via, type, invitations } = body;
-  const game = friendGames.find((g) => g === body.game);
+  const game = bridge.enabledGames.find((g) => g === body.game);
   if (
     !game ||
     !isTeamId(teamId) ||
@@ -118,7 +118,13 @@ export async function dispatchWeb(
       return denied;
     batch.push({ targetId: item.targetId, inviteId: item.inviteId, expiresAt: item.expiresAt });
   }
-  if (!invitees(batch.map((i) => i.targetId))) return denied;
+  if (
+    !invitees(
+      batch.map((i) => i.targetId),
+      games[game][2] - 1,
+    )
+  )
+    return denied;
   return { ok: await bridge.invite({ ...base, via, invitations: batch }, signal) };
 }
 

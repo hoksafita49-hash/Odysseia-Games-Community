@@ -56,13 +56,15 @@ function validAreas(raw: unknown): raw is Areas {
     (raw.selected === undefined || raw.areas.some((a) => a.id === raw.selected))
   );
 }
-const game = (value: unknown) =>
-  label(value) && ["x1", "d1", "m1", "m2", "fuse", "fog"].includes(value);
-function room(raw: unknown) {
+const game = (value: unknown, seven: boolean) =>
+  label(value) &&
+  (["x1", "d1", "m1", "m2", "fuse", "fog"].includes(value) ||
+    (seven && (value === "fh5" || value === "fh8")));
+function room(raw: unknown, seven: boolean) {
   return (
     record(raw) &&
     label(raw.roomId) &&
-    game(raw.game) &&
+    game(raw.game, seven) &&
     label(raw.owner) &&
     label(raw.mode) &&
     ["friends", "mixed", "public"].includes(raw.mode) &&
@@ -82,7 +84,7 @@ function counts(value: unknown) {
     count(value.watching)
   );
 }
-function validState(raw: unknown): raw is WebLobbyState {
+function validState(raw: unknown, seven: boolean): raw is WebLobbyState {
   if (
     !record(raw) ||
     !label(raw.scope) ||
@@ -97,12 +99,13 @@ function validState(raw: unknown): raw is WebLobbyState {
     !Array.isArray(raw.via) ||
     !raw.via.every((v) => ["web", "channel", "dm"].includes(v)) ||
     !Array.isArray(raw.games) ||
-    !raw.games.every((g) => record(g) && game(g.game) && count(g.capacity) && counts(g)) ||
+    !raw.games.every((g) => record(g) && game(g.game, seven) && count(g.capacity) && counts(g)) ||
     !Array.isArray(raw.rooms) ||
-    !raw.rooms.every(room) ||
+    !raw.rooms.every((r) => room(r, seven)) ||
     !Array.isArray(raw.spectating) ||
     !raw.spectating.every(
-      (s) => record(s) && game(s.game) && label(s.roomId) && label(s.watchId) && count(s.count),
+      (s) =>
+        record(s) && game(s.game, seven) && label(s.roomId) && label(s.watchId) && count(s.count),
     ) ||
     !Array.isArray(raw.inbox) ||
     !raw.inbox.every(
@@ -121,7 +124,7 @@ function validState(raw: unknown): raw is WebLobbyState {
   if (
     seat !== null &&
     (!record(seat) ||
-      !room(seat) ||
+      !room(seat, seven) ||
       ![seat.host, seat.locked, seat.watchable, seat.reserved, seat.enabled].every(
         (v) => typeof v === "boolean",
       ) ||
@@ -159,17 +162,20 @@ function validState(raw: unknown): raw is WebLobbyState {
         )))
   );
 }
-function validReply(raw: unknown): raw is Exclude<WebLobbyReply, { receipt: WebLobbyReceipt }> {
+function validReply(
+  raw: unknown,
+  seven: boolean,
+): raw is Exclude<WebLobbyReply, { receipt: WebLobbyReceipt }> {
   if (!record(raw)) return false;
-  if (raw.ok === true) return validState(raw.state);
+  if (raw.ok === true) return validState(raw.state, seven);
   return (
     raw.ok === false &&
     label(raw.code) &&
     Object.hasOwn(errors, raw.code) &&
-    (raw.state === undefined || validState(raw.state)) &&
+    (raw.state === undefined || validState(raw.state, seven)) &&
     (raw.switchFrom === undefined || label(raw.switchFrom)) &&
     (raw.roomId === undefined || label(raw.roomId)) &&
-    (raw.game === undefined || game(raw.game))
+    (raw.game === undefined || game(raw.game, seven))
   );
 }
 function validReceipt(
@@ -191,6 +197,7 @@ function validReceipt(
 }
 
 type Host = {
+  seven?: boolean;
   room: () => FreeRoom | null;
   watching: () => boolean;
   sync: () => void;
@@ -353,7 +360,7 @@ export function clubLobby(host: Host) {
     if (inflight === sent) inflight = undefined;
     if (id !== serial || pending.get(areaId) !== op || selected.value !== areaId) return;
     if (
-      validReply(reply) &&
+      validReply(reply, host.seven === true) &&
       !reply.ok &&
       ["UNAUTHORIZED", "FORBIDDEN", "WRONG_AREA"].includes(reply.code)
     ) {
@@ -454,7 +461,7 @@ export function clubLobby(host: Host) {
       "actionId" in input &&
       pending.get(areaId)?.actionId === input.actionId &&
       (id === serial || id === arrival) &&
-      validReply(reply) &&
+      validReply(reply, host.seven === true) &&
       (reply.ok || reply.code !== "UNAVAILABLE")
     )
       pending.delete(areaId);
@@ -464,7 +471,7 @@ export function clubLobby(host: Host) {
       selected.value === areaId &&
       op.type === "create" &&
       op.recruit === true &&
-      validReply(reply) &&
+      validReply(reply, host.seven === true) &&
       !reply.ok &&
       reply.code === "DELIVERY_FAILED" &&
       reply.state
@@ -481,7 +488,10 @@ export function clubLobby(host: Host) {
       return;
     }
     if (id !== serial) return;
-    if (!validReply(reply) || (writing && !reply.ok && reply.code === "UNAVAILABLE")) {
+    if (
+      !validReply(reply, host.seven === true) ||
+      (writing && !reply.ok && reply.code === "UNAVAILABLE")
+    ) {
       error.value = writing ? "操作结果尚未确认，正在同步进度。请勿重复提交。" : errors.UNAVAILABLE;
       if (writing) {
         uncertain.value = true;

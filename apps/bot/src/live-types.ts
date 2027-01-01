@@ -1,7 +1,7 @@
 import type { AreaRules } from "./access.js";
 import type { AreaOperation } from "./area-directory.js";
 import type { Rest } from "./discord-rest.js";
-export type GameCode = "x1" | "d1" | "m1" | "m2" | "fuse" | "fog";
+export type GameCode = "x1" | "d1" | "m1" | "m2" | "fuse" | "fog" | "fh5" | "fh8";
 export type RoomFeature =
   "friends" | "public" | "mixed" | "recruit" | "browse" | "switch" | "dm" | "watch";
 export type WatchRoom = Readonly<{
@@ -74,7 +74,15 @@ export type Intent = Readonly<{
   switchFrom?: string;
   inviteId?: string;
   /** 此参数只决定本人消息的展示，在提交房间操作前移除。 */
-  view?: "more" | "disband" | "select" | "recruit" | "member";
+  view?:
+    | "more"
+    | "disband"
+    | "select"
+    | "recruit"
+    | "member"
+    | "fhRecruit"
+    | "fhBrowse"
+    | "fhWatch";
   /** 组队按钮只标识原房，不能作为入席依据。 */
   teamId?: string;
 }>;
@@ -123,6 +131,7 @@ export type AreaRequest = Authorization & {
 
 // 可选卡片适配。引用仅供公开定位，不是邀请链接、口令、用户 ID 或身份凭据。
 export type CardRequest = Entry & {
+  game?: GameCode;
   revision?: string | null;
   op: "sendInvite" | "join" | "decline";
   inviteRef: string;

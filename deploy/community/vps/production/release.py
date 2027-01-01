@@ -11,7 +11,7 @@ import re
 import tarfile
 
 # 运行依赖与 007 迁移的独立验收摘要。更换依赖时复核运行文件与边，勿自动重签。
-LOCK = '2c380d24eda0f5a9f2e0f2212152d534db57abed74d6b6dec8c268a9ffa5134d'
+LOCK = '68f7b2c383b42c030886f7c508a7de678ff9c8cc0ccea86d24285cdfc7362377'
 VENDOR = '5775533bc4e71a5c320718063060c4bd5422687baa0d6fc3ff4d7862a9ce5238'
 EDGES = 'd35168cc30a368cce234dcf4e3b0bd067c66292fb4718a4b2faaffa7954133aa'
 SCHEMA = 'b341f2c83ca5fc86dbd9ff550f73d6452ec3ac8bd46efd02af14a0c2074619ca'
@@ -22,7 +22,8 @@ ENTRIES = dict(server='apps/server/production-linux.mjs', bot='apps/bot/friend-l
                policy='apps/bot/dist/config/authorization.js')
 MODULES = ('assembly', 'launch-port', 'launch-rooms', 'mahjong-port', 'runtime', 'summary',
            'party', 'fog-port', 'fuse-port')
-SKIP = {'apps/server/src/main.ts', 'apps/bot/src/preview.ts', 'packages/database/src/cli.ts'}
+SKIP = {'apps/server/src/main.ts', 'apps/server/src/seven.ts', 'apps/bot/src/preview.ts',
+        'packages/database/src/cli.ts'}
 EXCLUDE = {'node_modules', 'test', 'tests', '__tests__', 'examples', 'bench', 'benchmarks',
            'benchmark', 'fixtures', 'docs', 'coverage'}
 OPTIONAL = {'pg-native', 'bufferutil', 'utf-8-validate', '@opentelemetry/api', '@node-rs/xxhash'}
@@ -133,17 +134,31 @@ def dependencies(root, packages):
             {relocate(p): short.get(t, t) for p, t in edges.items()})
 
 
-def collect(root, source):
+SEVEN_SCHEMA = '41793085d190d9477e568889ace290eeeb9a7e332ded84d8974bbce844a78613'
+SEVEN_ENTRIES = {**ENTRIES, 'server': 'apps/server/production-seven-linux.mjs',
+                 'bot': 'apps/bot/friend-seven-linux.mjs'}
+
+
+def collect(root, source, *, seven=False):
+    roots = ROOTS + (('games/fenghuo-sanguo',) if seven else ())
+    entries = SEVEN_ENTRIES if seven else ENTRIES
     def original(p):
         data = read(root/p)
         need(digest(data) == source[p], '构建输入变化 ' + p)
         return data
 
     for path in source:
-        if path == 'pnpm-lock.yaml' or path.startswith(tuple(r+'/' for r in ROOTS)):
+        if path == 'pnpm-lock.yaml' or path.startswith(tuple(r+'/' for r in roots)):
             original(path)
-    files = {p + '/package.json': original(p + '/package.json') for p in ROOTS}
-    packages = {p: json.loads(files[p+'/package.json']) for p in ROOTS}
+    files = {p + '/package.json': original(p + '/package.json') for p in roots}
+    packages = {p: json.loads(files[p+'/package.json']) for p in roots}
+    if seven:
+        # 六款保留开发工具引用。七款将已锁定的内部引擎计入生产运行依赖。
+        name = '@odysseia/fenghuo-sanguo'
+        server = packages['apps/server']
+        need(server['devDependencies'].get(name) == 'workspace:*'
+             and packages['games/fenghuo-sanguo']['name'] == name, '烽火三国依赖不符')
+        server['dependencies'][name] = 'workspace:*'
     ext, links = dependencies(root, packages)
     files.update(ext)
     paths = {ENTRIES['bot'], ENTRIES['server'], 'apps/bot/linux-runtime.mjs',
@@ -151,16 +166,25 @@ def collect(root, source):
     paths.update('apps/server/four/'+p+'.mjs' for p in MODULES)
     sql = {p: h for p, h in source.items()
            if re.fullmatch(r'packages/database/(?:migrations/00[1-5]|party/007)_[\w-]+\.sql', p)}
-    need(digest(encode(sorted(sql.items()))) == SCHEMA, '数据库迁移历史变化')
+    if seven:
+        migration = 'packages/database/fenghuo/008_private_seat.sql'
+        sql[migration] = source[migration]
+        paths.update({entries['server'], entries['bot'], 'apps/server/four/fenghuo-port.mjs'})
+    need(digest(encode(sorted(sql.items()))) == (SEVEN_SCHEMA if seven else SCHEMA), '数据库迁移历史变化')
     files.update({p: original(p) for p in paths | sql.keys()})
     built = {p.replace('/src/', '/dist/', 1)[:-2]+'js' for p in source if p not in SKIP
-             and p.startswith(tuple(r+'/src/' for r in ROOTS)) and p.endswith(('.ts', '.mts'))
+             and p.startswith(tuple(r+'/src/' for r in roots)) and p.endswith(('.ts', '.mts'))
              and not p.endswith(('.d.ts', '.d.mts'))}
     for name in sorted(built):
         files[name] = read(root/name)
     need({'apps/server/dist/six.js', 'apps/bot/dist/private-policy.js', 'packages/database/dist/party.js',
           'games/bluff-deck/dist/fog-harbor.js','games/bomb-party/dist/round.js',
           *ENTRIES.values()} <= files.keys(), '缺少六款运行组件')
+    if seven:
+        need({'games/fenghuo-sanguo/dist/index.js', 'apps/server/four/fenghuo-port.mjs',
+              *entries.values()} <= files.keys() and 'apps/server/dist/seven.js' not in files
+             and links.get('apps/server/node_modules/@odysseia/fenghuo-sanguo') == 'games/fenghuo-sanguo',
+             '七款宿主不全或误带临时模块')
     return files, links
 
 
@@ -182,15 +206,15 @@ def bundle(files, links, meta):
     return data.getvalue(), digest(raw)
 
 
-def pack(directory, head, tree, source_hash):
+def pack(directory, head, tree, source_hash, *, seven=False):
     need(all(re.fullmatch(r'[a-f0-9]{40}', x) for x in (head, tree)), '提交或树号异常')
     work = directory/head
     need(work.resolve(strict=True) == work and directory.stat().st_uid == os.getuid()
          and not directory.stat().st_mode & 0o077, '必须使用本人独占构建目录')
     source = source_list(directory/('verify-src-'+head[:12]+'.tar.gz'), head, source_hash)
-    files, links = collect(work, source)
-    archive, pin = bundle(files, links, dict(catalog='six', schema='007', lock=LOCK, head=head,
-                                            tree=tree, inputs=source_hash, entries=ENTRIES))
+    files, links = collect(work, source, seven=seven)
+    archive, pin = bundle(files, links, dict(catalog='seven' if seven else 'six', schema='008' if seven else '007', lock=LOCK, head=head,
+                                            tree=tree, inputs=source_hash, entries=SEVEN_ENTRIES if seven else ENTRIES))
     output = directory / ('production-'+head[:12]+'.tar.gz')
     if not output.exists():
         with output.open('xb') as handle:

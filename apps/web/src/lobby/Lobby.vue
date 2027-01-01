@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { UserView } from "@odysseia/core";
 import { GameBrand, GameButton, GameDialog, GameIcon } from "@odysseia/ui";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { fenghuoCatalogKey, fenghuoCoverKey } from "../free-room.js";
+import { isIdentityGame } from "../free-rooms.js";
 import Portrait from "../Portrait.vue";
 import SourceLink from "../SourceLink.vue";
 import LobbyIcon from "./LobbyIcon.vue";
@@ -35,6 +37,8 @@ const emit = defineEmits<{
   logout: [];
   browse: [game: LobbyGameId | undefined, page: number];
 }>();
+const cover = inject(fenghuoCoverKey, "");
+const FenghuoCatalog = inject(fenghuoCatalogKey, null);
 const pane = ref<HTMLElement>();
 const title = ref<HTMLElement>();
 const region = computed(() => props.lobby.regions.find((r) => r.id === props.lobby.region));
@@ -52,13 +56,19 @@ const canBrowse = computed(() => choices.value.length > 0);
 const browsing = computed(() => canBrowse.value && state.value.view === "rooms");
 const guide = computed(() => {
   const game = current.value;
-  return game?.actions.includes("rules") ? lobbyRules[game.game] : undefined;
+  return game?.actions.includes("rules") && game.game !== "fh5" && game.game !== "fh8"
+    ? lobbyRules[game.game]
+    : undefined;
 });
+const gallery = computed(
+  () =>
+    isIdentityGame(current.value?.id) && current.value?.actions.includes("rules") && FenghuoCatalog,
+);
 const reading = ref(false);
 const choices = computed(() =>
   games.value.filter((g) => g.actions.includes("browse") || g.actions.includes("watch")),
 );
-watch([() => props.lobby.region, guide, browsing], () => {
+watch([() => props.lobby.region, guide, gallery, browsing], () => {
   reading.value = false;
 });
 const allRows = computed(() => tableRows(props.lobby.rooms, games.value));
@@ -264,7 +274,7 @@ function enter(row: Row) {
         </div>
         <ul class="og-rooms">
           <li v-for="row in shown" :key="row.room.roomId">
-            <span class="og-print" :style="{ '--col': row.entry.col, '--row': row.entry.row }" aria-hidden="true"></span>
+            <span class="og-print" :style="{ '--col': row.entry.col, '--row': row.entry.row }" aria-hidden="true"><img v-if="isIdentityGame(row.entry.id)" :src="cover" alt=""/></span>
             <div class="og-owner">
               <strong>{{row.entry.name}}</strong>
               <small v-if="row.room.mode !== 'watch' && row.room.host">房主 · <bdi>{{row.room.host}}</bdi></small>
@@ -300,6 +310,7 @@ function enter(row: Row) {
       <div v-else class="og-grid">
         <button v-for="g in games" :key="g.game" class="og-card" type="button" :aria-pressed="current?.game===g.game" @click="choose(g)">
           <span class="og-print" :style="{ '--col': g.col, '--row': g.row }" aria-hidden="true">
+            <img v-if="isIdentityGame(g.id)" :src="cover" alt=""/>
             <span v-if="current?.game===g.game" class="og-check"><LobbyIcon name="check" /></span>
           </span>
           <strong>{{g.name}}</strong>
@@ -313,7 +324,8 @@ function enter(row: Row) {
         <strong>{{current.name}}</strong>
         <small>在线 {{current.counts.online ?? '未知'}} · 等待 {{current.counts.waiting ?? '未知'}} · 对局中 {{current.counts.playing ?? '未知'}}</small>
       </div>
-      <button v-if="guide" type="button" class="og-btn" :disabled="blocked" aria-haspopup="dialog" @click="reading=true"><LobbyIcon name="book"/>规则</button>
+      <button v-if="gallery" type="button" class="og-btn" :disabled="blocked" aria-haspopup="dialog" @click="reading=true"><LobbyIcon name="book"/>图鉴与规则</button>
+      <button v-else-if="guide" type="button" class="og-btn" :disabled="blocked" aria-haspopup="dialog" @click="reading=true"><LobbyIcon name="book"/>规则</button>
       <button v-if="current.actions.includes('watch')" type="button" class="og-btn" :disabled="readBlocked" @click="browse(current.game,'watchable')"><LobbyIcon name="eye"/>观战 {{current.counts.watchable ?? "未知"}}</button>
       <button v-if="current.actions.includes('browse')" type="button" class="og-btn" :disabled="readBlocked" @click="browse(current.game,'all')">浏览</button>
       <div v-if="!playing" class="og-actions">
@@ -323,6 +335,7 @@ function enter(row: Row) {
       </div>
     </footer>
   </div>
+  <FenghuoCatalog v-if="reading && gallery && FenghuoCatalog" @close="reading=false"/>
   <GameDialog v-if="reading && guide && current" v-slot="{ close }" :title="`${current.name}规则`" @close="reading=false">
     <p>{{ current.seats }} 人 · 免费局</p>
     <p v-for="[label, text] in guide" :key="label"><strong>{{ label }}</strong>　{{ text }}</p>

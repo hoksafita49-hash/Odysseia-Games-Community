@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
-import { createFriendCards, type FriendResult, friendGames } from "../src/cards.js";
+import { createFriendCards, type FriendResult, friendGames as publicGames } from "../src/cards.js";
 import { liveInteractions } from "../src/live-interactions.js";
 import type { BotPorts, GameRequest, Message } from "../src/live-types.js";
 import { targeted } from "../src/target-card.js";
 
+const friendGames = [...publicGames, "fh5", "fh8"] as const;
 const origin = "https://play.example.invalid";
 const waiting = "11111111-2222-4333-8444-000000000000";
 const first = "11111111-2222-4333-8444-000000000001";
@@ -42,7 +43,7 @@ function action(message: Message, label: string) {
   return button.custom_id;
 }
 
-function setup() {
+function setup(game: "x1" | "fh5" | "fh8" = "x1") {
   const stop = new AbortController();
   const checks: string[] = [];
   const callbacks: unknown[] = [];
@@ -71,6 +72,7 @@ function setup() {
           kind: "join",
           result: {
             ...state,
+            game,
             status: "confirm_switch",
             teamId: req.inviteRef === early ? first : second,
             switchFrom: waiting,
@@ -87,9 +89,10 @@ function setup() {
         const teamId = (req.inviteId ?? latest) === early ? first : second;
         return {
           ...state,
+          game,
           teamId,
           members: 2,
-          capacity: 2,
+          capacity: game === "fh8" ? 8 : game === "fh5" ? 5 : 2,
           link: `${origin}/invite#locator=personal`,
           team: { id: teamId, hostId: "51", memberIds: ["51", "52"], revision: 2, pending: [] },
         };
@@ -149,6 +152,24 @@ function setup() {
   }
   return { stop, checks, callbacks, writes, reads, access, click };
 }
+
+it.each(["fh5", "fh8"] as const)(
+  "%s 私信确认换桌同时绑定受邀引用、原席、目标与规格",
+  async (game) => {
+    const h = setup(game);
+    try {
+      const dialog = await h.click(101, envelope(early, "51"), "接受邀请");
+      expect(action(dialog, "确认换桌").length).toBeLessThanOrEqual(100);
+      expect(h.writes).toHaveLength(0);
+      await h.click(102, dialog, "确认换桌");
+      expect(h.writes).toMatchObject([
+        { op: "join", game, inviteId: early, switchFrom: waiting, teamId: first },
+      ]);
+    } finally {
+      h.stop.abort();
+    }
+  },
+);
 
 it("同帖同玩法两封私信各自确认，先点第一封只换到第一桌，重复确认不重写", async () => {
   const h = setup();

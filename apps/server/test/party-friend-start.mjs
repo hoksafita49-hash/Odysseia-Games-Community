@@ -122,8 +122,14 @@ const mocks = {
 };
 const built = process.argv.includes("--dist");
 const root = new URL(built ? "../dist/" : "../src/", import.meta.url);
+let sevenAllowed = false;
 const hook = registerHooks({
   resolve(name, context, next) {
+    if (
+      name === "./seven.js" ||
+      (!sevenAllowed && ["./fenghuo-port.mjs", "@odysseia/fenghuo-sanguo"].includes(name))
+    )
+      throw Error("六款服务不能依赖七款临时入口或引擎");
     if (context.parentURL?.startsWith(root.href)) {
       if (Object.hasOwn(mocks, name)) {
         const code = `const fixture=globalThis[Symbol.for("odysseia.party.test")];${mocks[name]}`;
@@ -140,8 +146,8 @@ after(() => {
   delete globalThis[key];
 });
 const load = (name) => import(new URL(`${name}.${built ? "js" : "ts"}`, root).href);
-const { startSixFriends, prepareSixFriends } = await load("community");
-const { buildSixServer } = await load("four");
+const { startSixFriends, prepareSixFriends, startSevenFriends } = await load("community");
+const { buildSixServer, buildProductionSevenServer } = await load("four");
 
 test("六款按正式来源与回调，先验库再取目录，按顺序停机", async () => {
   calls.length = 0;
@@ -320,3 +326,45 @@ for (const reason of ["停流", "回收"]) {
     }
   });
 }
+
+test("七款正式宿主在非测试绑定下提供五人、八人开桌，不加载临时身份服务", async () => {
+  calls.length = 0;
+  sevenAllowed = true;
+  try {
+    const handle = await startSevenFriends(secrets, ingress);
+    try {
+      assert.deepEqual(directory.games, [...six, "fh5", "fh8"]);
+      assert.equal(config.oauth.mode, "discord-production");
+      assert.equal(services.catalog, "seven");
+      assert.deepEqual(calls, ["存储", "校验", "恢复", "目录", "内存监听"]);
+      await assert.rejects(buildProductionSevenServer(config, services, adapter), /绑定不符/);
+      for (const size of [5, 8]) {
+        const game = `fh${size}`;
+        assert.equal(directory.capacity(game), size);
+        const created = await entry.request(
+          {
+            ...area,
+            op: "create",
+            game,
+            actorId: String(200 + size),
+            interactionId: String(500 + size),
+          },
+          directory,
+        );
+        assert.equal(created.status, "ok");
+        assert.equal(created.game, game);
+        assert.equal(new URL(created.link).origin, origin);
+      }
+      assert.equal(
+        (await entry.request({ ...area, op: "game", game: "fh8", channelId: "200" }, directory))
+          .status,
+        "forbidden",
+      );
+    } finally {
+      await handle.stop();
+    }
+    assert.deepEqual(calls.slice(-3), ["停流", "关目录", "关库"]);
+  } finally {
+    sevenAllowed = false;
+  }
+});

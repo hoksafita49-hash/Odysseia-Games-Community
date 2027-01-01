@@ -7,6 +7,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 RUN pnpm fetch --ignore-scripts --store-dir /opt/store && chmod -R a+rX /opt/store
 RUN cp -R /root/.cache/pnpm /opt/pnpm-cache && chmod -R a+rX /opt/pnpm-cache
 COPY deploy/community/vps/production/release.py /opt/release.py
-RUN chmod 0555 /opt/release.py
+COPY deploy/community/vps/production/release_seven.py /opt/release_seven.py
+RUN chmod 0555 /opt/release.py /opt/release_seven.py
 USER 65532:65532
 WORKDIR /tmp

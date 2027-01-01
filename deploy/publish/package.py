@@ -62,6 +62,12 @@ def verify(build, ticket, origin, image, notices):
                 "bot": "apps/bot/friend-linux.mjs",
                 "policy": "apps/bot/dist/config/authorization.js",
             } and set(m["entries"].values()) <= hashes.keys(), "运行清单不符")
+    # 七款临时专库入口、适配器及引擎不得随六款运行包安装，即使清单自报为六款。
+    require("apps/server/dist/seven.js" not in hashes
+            and "apps/server/four/fenghuo-port.mjs" not in hashes
+            and not any(path.startswith("games/fenghuo-sanguo/") for path in hashes)
+            and not any(path.endswith("/@odysseia/fenghuo-sanguo") for path in links),
+            "六款运行包包含未开放的测试模块")
     entry = {}
     web, _, _ = members(files["client.tar.gz"], True, entry)
     empty = digest(b"")

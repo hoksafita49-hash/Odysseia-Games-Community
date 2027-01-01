@@ -21,8 +21,9 @@ function freePlan(game: keyof typeof presets) {
   });
 }
 
-async function installedFactory(six: boolean) {
-  const { assembleFour, assembleSix } = await import("../four/assembly.mjs");
+type Catalog = NonNullable<Services["catalog"]>;
+async function installedFactory(catalog: Catalog) {
+  const { assembleFour, assembleSix, assembleSeven } = await import("../four/assembly.mjs");
   const d1 = await import("@odysseia/doudizhu");
   const x1 = await import("@odysseia/xiangqi");
   const mj = await import("@odysseia/mahjong");
@@ -32,7 +33,8 @@ async function installedFactory(six: boolean) {
     m1: mj.standardEngine,
     m2: mj.sichuanEngine,
   };
-  const assemble = six ? assembleSix : assembleFour;
+  const assemble =
+    catalog === "seven" ? assembleSeven : catalog === "six" ? assembleSix : assembleFour;
   const { factory } = await assemble({
     installed: { d1, x1, m1: mj, m2: mj },
     freePlan,
@@ -59,9 +61,25 @@ export function consumeFourBinding(
   return binding.config === config && binding.services === services && binding.adapter === adapter;
 }
 
-function verify({ config, services, adapter }: Binding, six: boolean) {
-  if ((six ? "six" : "four") !== (services.catalog ?? "four"))
-    throw Error("玩法目录与存储版本不匹配");
+function verify(
+  { config, services, adapter }: Binding,
+  catalog: Catalog,
+  temporary?: () => boolean,
+) {
+  if (catalog !== (services.catalog ?? "four")) throw Error("玩法目录与存储版本不匹配");
+  if (catalog === "seven") {
+    if (temporary) {
+      if (!temporary()) throw Error("七款服务与隔离身份绑定不符");
+    } else if (
+      config.mode !== "community" ||
+      config.oauth.mode !== "discord-production" ||
+      !verifyCommunity(config, services, adapter)
+    ) {
+      throw Error("七款服务与正式身份绑定不符");
+    }
+    return;
+  }
+  const six = catalog === "six";
   if (config.mode === "community" || config.oauth.mode === "discord-production") {
     if (!six || !verifyCommunity(config, services, adapter)) throw Error("正式服务与身份绑定不符");
     return;
@@ -100,34 +118,45 @@ function verify({ config, services, adapter }: Binding, six: boolean) {
 type Inputs = [config: Config, services: Services, adapter: WebAuthBridge];
 
 export function buildFourServer(...args: Inputs) {
-  return build(false, args);
+  return build("four", args);
 }
 
 export function buildSixServer(...args: Inputs) {
-  return build(true, args);
+  return build("six", args);
 }
 
-async function build(six: boolean, args: Inputs) {
+// 正式 008 宿主不依赖任何测试控制器。
+export function buildProductionSevenServer(...args: Inputs) {
+  return build("seven", args);
+}
+
+// 仅允许 seven.ts 内部持有的临时绑定。旧服启动无须加载测试模块或新引擎。
+export async function buildSevenServer(...args: Inputs) {
+  const { verifyLocalSeven } = await import("./seven.js");
+  return build("seven", args, () => verifyLocalSeven(...args));
+}
+
+async function build(catalog: Catalog, args: Inputs, temporary?: () => boolean) {
   if (args.length !== 3) throw Error("免费房入口不接受额外装配参数");
   const [config, services, adapter] = args;
   const binding = { config, services, adapter };
-  verify(binding, six);
+  verify(binding, catalog, temporary);
   if (delivered.has(services)) throw Error("房间服务已分配给其他宿主");
   delivered.add(services);
   try {
-    return await assemble(binding, six);
+    return await assemble(binding, catalog, temporary);
   } catch (error) {
     delivered.delete(services);
     throw error;
   }
 }
 
-async function assemble(binding: Binding, six: boolean) {
+async function assemble(binding: Binding, catalog: Catalog, temporary?: () => boolean) {
   const { config, services, adapter } = binding;
   const { buildServer } = await import("./index.js");
-  const factory = await installedFactory(six);
+  const factory = await installedFactory(catalog);
   await services.check();
-  verify(binding, six);
+  verify(binding, catalog, temporary);
   pending.set(factory, binding);
   try {
     // Fastify 实例可以被 await。先交接句柄，调用方持锁显式 ready，恢复失败也能 close。

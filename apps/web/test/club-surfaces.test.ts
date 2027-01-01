@@ -6,7 +6,8 @@ import ClubLobby from "../src/ClubLobby.vue";
 import ClubTeam from "../src/ClubTeam.vue";
 import { clubLobby } from "../src/club-lobby.js";
 import { lobbyView } from "../src/club-view.js";
-import type { FreeRoom } from "../src/free-room.js";
+import FenghuoCatalog from "../src/fenghuo/FenghuoCatalog.vue";
+import { type FreeRoom, fenghuoCatalogKey, fenghuoCoverKey } from "../src/free-room.js";
 import { freeGames } from "../src/free-rooms.js";
 import type { LobbyState } from "../src/lobby/lobby.js";
 import type { SocialFeed } from "../src/social/contract.js";
@@ -139,6 +140,51 @@ it("无已选证明只列允许的服区，有证明后按服务端统计展示�
   expect(html).not.toContain("不可展示的范围");
   expect(html).not.toContain("隐身房主");
 });
+it.each(["fh5", "fh8"] as const)(
+  "仅七款大厅展示获准的 %s 桌型、封面及图鉴入口",
+  async (selected) => {
+    expect(await renderLobby(state)).not.toContain("烽火三国");
+    const client = clientFor({
+      ...state,
+      games: [
+        ...state.games,
+        { game: "fh5", capacity: 5, ...counts },
+        { game: "fh8", capacity: 8, ...counts },
+      ],
+    });
+    const app = createSSRApp(ClubLobby, {
+      client,
+      user: { displayName: "测试用户", avatarUrl: null },
+      muted: true,
+      pending: false,
+      offline: false,
+      error: "",
+      state: {
+        region: "east",
+        view: "games",
+        selected,
+        game: "all",
+        filter: "all",
+        page: 1,
+        gamesTop: 0,
+        roomsTop: 0,
+      },
+    });
+    app.provide(fenghuoCoverKey, "/cover.webp");
+    app.provide(fenghuoCatalogKey, FenghuoCatalog);
+    const html = await renderToString(app);
+    for (const name of [
+      "烽火三国 · 5人",
+      "烽火三国 · 8人",
+      "图鉴与规则",
+      "创建房间",
+      selected === "fh5" ? "5人操作" : "8人操作",
+    ])
+      expect(html).toContain(name);
+    expect(html.match(/src="\/cover\.webp"/g)).toHaveLength(2);
+  },
+);
+
 it("浏览只见公开房主和获准观战的桌，列表不附观战句柄及未公开资料", async () => {
   const view = lobbyView(state, areas, "east");
   expect(view.rooms.map((r) => [r.mode, r.joinable, r.watchable])).toEqual([

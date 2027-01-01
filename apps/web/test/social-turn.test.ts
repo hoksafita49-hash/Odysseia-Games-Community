@@ -76,6 +76,23 @@ function opportunity(game: FreeRoom["game"], view: object) {
   return turnWindow({ phase: "playing", self: 1, frame: { game, view } } as FreeRoom);
 }
 
+it.each(["fh5", "fh8"] as const)("%s 仅放弃的反制不打断聊天，有无懈可击时才收起", (game) => {
+  const { props, open, draft } = drawer(844, 390);
+  const pass = { type: "pass" };
+  const self = { seat: 1, actions: [pass] };
+  props.turnWindow = opportunity(game, { stage: "counter", self });
+  expect(props.turnWindow).toBeNull();
+  expect(open.value).toBe(true);
+  props.turnWindow = opportunity(game, {
+    stage: "counter",
+    self: { ...self, actions: [{ type: "respond" }, pass] },
+  });
+  expect(props.turnWindow).toBe("counter");
+  expect(open.value).toBe(false);
+  expect(draft.value).toBe("这局结束再来");
+  expect(opportunity(game, { stage: "respond", self })).toBe("respond");
+});
+
 it.each([
   [390, 844],
   [844, 390],

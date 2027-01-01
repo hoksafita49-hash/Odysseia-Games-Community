@@ -270,6 +270,9 @@ importers:
         specifier: 4.8.4
         version: 4.8.4
     devDependencies:
+      '@odysseia/fenghuo-sanguo':
+        specifier: workspace:*
+        version: link:../../games/fenghuo-sanguo
       socket.io-client:
         specifier: 4.8.4
         version: 4.8.4
@@ -279,6 +282,9 @@ importers:
       '@odysseia/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@odysseia/fenghuo-sanguo':
+        specifier: workspace:*
+        version: link:../../games/fenghuo-sanguo
       '@odysseia/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -331,6 +337,12 @@ importers:
       '@odysseia/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@odysseia/game-sdk':
+        specifier: workspace:*
+        version: link:../../packages/game-sdk
+
+  games/fenghuo-sanguo:
+    dependencies:
       '@odysseia/game-sdk':
         specifier: workspace:*
         version: link:../../packages/game-sdk
@@ -417,6 +429,9 @@ importers:
       '@odysseia/doudizhu':
         specifier: workspace:*
         version: link:../games/doudizhu
+      '@odysseia/fenghuo-sanguo':
+        specifier: workspace:*
+        version: link:../games/fenghuo-sanguo
       '@odysseia/game-sdk':
         specifier: workspace:*
         version: link:../packages/game-sdk

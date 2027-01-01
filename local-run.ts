@@ -59,6 +59,12 @@ export function plan(ci: boolean, args: readonly string[] = []) {
         ["build-web.mjs", "--six"],
       ],
     },
+    "build:seven-web": {
+      build: [
+        [...workspace, "packages/core", "games/fenghuo-sanguo"],
+        ["build-web.mjs", "--seven"],
+      ],
+    },
     typecheck: {
       build: [
         workspace,
