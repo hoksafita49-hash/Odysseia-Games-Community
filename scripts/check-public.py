@@ -68,6 +68,9 @@ def inspect(path, data):
         return '不应分发的路径'
     if len(data) > MAX:
         return '超出单件检查范围'
+    if path == 'apps/web/src/prints.webp' and hashlib.sha256(data).hexdigest() != (
+            '9a59693cd0adbc039182b7e20480eb0607954c31eaf5d97f6949a37c9fb66755'):
+        return '登录与大厅图集与已确认原件不符'
     p = PurePosixPath(path)
     if p.suffix in ('.png', '.webp'):
         return None if picture(data, p.suffix) else '图片内容或元数据需复核'
@@ -96,6 +99,7 @@ def main():
     index = check_output(['git','ls-files','--stage','-z'],cwd=ROOT)
     rows = [s.split(b'\t',1) for s in index.split(b'\0') if s]
     required = {
+        'apps/web/src/prints.webp',
         'README.md', 'LICENSE', 'AUTHORS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'AGENTS.md',
         'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', '.env.example', 'compose.yaml',
         'docs/licenses/browser.txt', 'docs/licenses/server.txt', 'docs/ARCHITECTURE.md',
