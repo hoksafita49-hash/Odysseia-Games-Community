@@ -1,0 +1,20 @@
+{
+  "name": "@odysseia/bot",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "@odysseia/core": "workspace:*"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./authorization": "./dist/private-policy.js",
+    "./linux-runtime": "./linux-runtime.mjs"
+  },
+  "scripts": {
+    "build": "node ../../local-run.ts module-build",
+    "test": "node ../../local-run.ts module-test",
+    "preview": "node dist/preview.js"
+  }
+}

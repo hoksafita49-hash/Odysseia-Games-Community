@@ -1,0 +1,245 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 发布清单和敏感信息检查
+        run: |
+          python3 -B scripts/check-public.py
+          node scripts/licenses/check.mjs
+          python3 -B -m unittest discover -s deploy/github -p '*_test.py'
+          python3 -B -m unittest discover -s deploy/publish -p '*_test.py'
+          /usr/bin/python3 -B -c 'import cryptography'
+          /usr/bin/python3 -B -m unittest discover -s deploy/community/vps/production -p '*test.py'
+      - name: 固定工具及冻结安装
+        run: |
+          npm install --global --ignore-scripts pnpm@12.30.1
+          node --version
+          pnpm --version
+          locks=$(git ls-files -- 'pnpm-lock.yaml' '**/pnpm-lock.yaml' '*package-lock.json' '*yarn.lock' '*bun.lock*')
+          test "$locks" = pnpm-lock.yaml
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: 格式、静态、项目引用与 Vue 严格类型检查
+        run: |
+          pnpm format:check
+          pnpm lint
+          pnpm typecheck
+      - name: 单测及生产构建
+        run: |
+          pnpm test
+          pnpm build
+      - name: 工具版本与浏览器用例发现
+        run: |
+          pnpm exec vue-tsc --version
+          pnpm exec playwright --version
+          pnpm test:e2e --list
+      - name: 自托管首次启动、空桌升级、回滚与恢复
+        run: |
+          if git rev-parse -q --verify HEAD^1 >/dev/null && git diff --quiet HEAD^1 HEAD -- \
+            deploy/selfhost/ tests/selfhost/ apps/bot/ apps/server/ packages/ \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore .gitattributes .github/workflows/ci.yml
+          then
+            echo "本次无自托管或服务依赖变化"
+          else
+            NODE_ENV=test node tests/selfhost/accept.mjs
+          fi
+      - name: 生成仅本次使用的容器配置
+        run: |
+          pg=$(openssl rand -hex 24)
+          echo "::add-mask::$pg"
+          redis=$(openssl rand -hex 24)
+          echo "::add-mask::$redis"
+          {
+            echo "NODE_ENV=development"
+            echo "LOCAL_PG_PASSWORD=$pg"
+            echo "LOCAL_REDIS_PASSWORD=$redis"
+          } >> "$GITHUB_ENV"
+      - name: 空库迁移、重试及隔离集成
+        run: |
+          docker compose --profile test up -d --wait
+          pnpm migrate
+          pnpm migrate
+          pnpm test:integration
+      - name: 构建产物启动和优雅退出
+        run: |
+          node apps/server/dist/main.js &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3000/health
+          curl --fail http://127.0.0.1:3000/ready
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/session)
+          test "$status" = 401
+          redirect=$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' -H 'Host: invalid.example' -H 'X-Forwarded-Host: invalid.example' http://127.0.0.1:3000/api/v1/auth/discord/callback)
+          test "$redirect" = '303 http://127.0.0.1:5173/'
+          kill -TERM "$pid"
+          wait "$pid"
+          trap - EXIT
+          git diff --exit-code
+      - name: 停止一次性验证环境
+        if: always() && env.LOCAL_PG_PASSWORD != ''
+        run: docker compose --profile test down
+
+  browser:
+    name: Chromium 会话与 Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 使用同一工作区锁构建
+        run: |
+          npm install --global --ignore-scripts pnpm@12.30.1
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+      - name: 安装锁定工具对应的 Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: HTTP 双标签 Cookie 乱序（合成鉴权，无 Vue）
+        run: node --test apps/server/test/cookie.browser.ts
+      - name: 正式 Vue 页面五视口
+        env:
+          WEB_BROWSER: chromium
+        run: node apps/web/test/browser.mjs
+      - name: 正式 Web 与测试替身隔离
+        run: node tests/phase1/release.mjs --chromium --web-only
+      - name: 六款正式产物、许可证声明与源码链接
+        env:
+          ODYSSEIA_REVISION: ${{ github.sha }}
+          ODYSSEIA_ORIGIN: https://play.example.org
+          ODYSSEIA_SOURCE_URL: https://code.example.org/club/game/tree/${{ github.sha }}
+        run: |
+          pnpm build:six-web
+          node scripts/licenses/check.mjs --installed --browser
+          node tests/phase1/release.mjs --six --chromium --web-only
+      - name: 六款大厅与授权区域回归
+        env:
+          NODE_ENV: test
+          WEB_BROWSER: chromium
+        run: |
+          pnpm build:six-web
+          for game in x1 d1 m1 m2 fuse fog; do
+            node tests/web-club/lab.mjs "$game"
+          done
+      - name: 交互原型单独执行
+        run: pnpm test:e2e --workers=1 --reporter=list
+
+  bot:
+    name: Bot 离线专项
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 使用同一工作区锁构建
+        run: |
+          npm install --global --ignore-scripts pnpm@12.30.1
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+      - name: 机器人、权限、房间与停启恢复
+        run: |
+          node --test tests/phase1/bot.qa.mjs
+          node --experimental-transform-types --test apps/server/test/production-linux.mjs apps/server/test/party-friend-start.mjs deploy/community/site-worker.test.mjs deploy/community/edge.test.mjs deploy/community/stage.test.mjs
+          node apps/server/test/party-friend-start.mjs --dist
+          node --test apps/server/test/party-friend-rooms.mjs
+          node --test tests/phase1/deployment.mjs
+          NODE_ENV=test node scripts/friend-four.mjs
+
+  recovery:
+    name: 依赖恢复、跨包授权与正式产物
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: 使用同一工作区锁构建
+        run: |
+          npm install --global --ignore-scripts pnpm@12.30.1
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm build
+      - name: 固定恢复测试使用的 Docker Compose（start --wait）
+        run: |
+          docker compose version
+          # ubuntu-24.04 的预装版本可能没有 start --wait。仅安装到本作业的用户目录。
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/docker/compose/releases/download/v5.3.1/docker-compose-linux-x86_64 \
+            --output "$RUNNER_TEMP/docker-compose"
+          echo "f9ebc6ebdb19d769b793c245a736caaeb198c62587f13b25c660c13b4987f959  $RUNNER_TEMP/docker-compose" | sha256sum --check
+          install -Dm755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+          docker compose version
+          docker compose start --help | grep -- '--wait '
+      - name: 准备已固定摘要的测试镜像
+        id: images
+        run: |
+          pg=$(openssl rand -hex 24)
+          echo "::add-mask::$pg"
+          redis=$(openssl rand -hex 24)
+          echo "::add-mask::$redis"
+          export LOCAL_PG_PASSWORD="$pg" LOCAL_REDIS_PASSWORD="$redis"
+          docker compose --profile test pull postgres-test redis-test
+      - name: 六款专用临时库与邀请联机
+        run: node tests/party/storage-check.mjs
+      - name: 独立恢复与停启验证
+        run: node scripts/phase1-recovery.ts
+      - name: 准备跨包联测浏览器
+        id: engine
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: 跨包 OAuth（仅模拟 Discord）
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: node scripts/phase1-recovery.ts --oauth --chromium
+      - name: 正式 Vue 双标签登录状态、Cookie 竞态与注销（隔离上游）
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: node scripts/phase1-recovery.ts --race --chromium
+      - name: 核对正式构建与测试替身隔离
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        run: node tests/phase1/release.mjs --chromium
+
+  verify:
+    name: verify
+    if: ${{ always() }}
+    needs: [foundation, browser, bot, recovery]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: 所有必要作业均成功才通过
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I -B - <<'PY'
+          import json, os
+          results = json.loads(os.environ["RESULTS"])
+          if set(results) != {"foundation","browser","bot","recovery"} or not all(
+              j["result"] == "success" for j in results.values()
+          ):
+              raise SystemExit("存在失败、取消或跳过的必要检查")
+          PY

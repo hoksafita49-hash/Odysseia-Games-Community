@@ -1,0 +1,21 @@
+[Unit]
+Description=Odysseia production 007 encrypted backup and offline restore drill
+After=odysseia-production-db.service
+StartLimitIntervalSec=3600
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/odysseia/production
+ExecStartPre=/usr/bin/systemctl --user --quiet is-active odysseia-production-db.service
+ExecStart=/usr/bin/python3 -I -B -X utf8 %h/odysseia/production/bin/backup.py cycle
+ExecStartPost=/usr/bin/python3 -I -B -X utf8 %h/odysseia/production/bin/discord_backup.py cycle
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=180s
+Nice=10
+LimitCORE=0
+UMask=0077
+StandardOutput=null
+StandardError=journal
+SyslogIdentifier=odysseia-production-backup

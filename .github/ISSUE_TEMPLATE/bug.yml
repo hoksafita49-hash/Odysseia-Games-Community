@@ -1,0 +1,28 @@
+name: 反馈问题
+description: 游戏、界面或独立部署出现与预期不符的情况
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: 安全与隐私问题请查看 SECURITY.md 并私下报告。不要粘贴令牌、玩家信息、真实服务器 ID 或完整链接。
+  - type: input
+    id: version
+    attributes:
+      label: 游戏、环境与版本
+      description: 例如游戏名称、浏览器、屏幕方向和提交 SHA
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 怎样重现
+      description: 请用合成玩家描述从哪一步开始，在何种操作后发生
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 预期与实际结果
+      description: 是否能自动恢复，是否会丢失进度
+    validations:
+      required: true

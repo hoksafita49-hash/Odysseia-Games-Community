@@ -1,0 +1,57 @@
+# 只登记申请。独立发布端还需另行启用并从 GitHub 重新取证。
+name: Release request
+run-name: candidate-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions: {}
+jobs:
+  request:
+    if: >-
+      vars.RELEASE_REQUESTS == 'enabled' &&
+      github.repository == vars.RELEASE_REPOSITORY &&
+      github.repository_id == vars.RELEASE_REPOSITORY_ID &&
+      github.repository_owner_id == vars.RELEASE_OWNER_ID &&
+      github.event.repository.visibility == 'public' &&
+      !github.event.repository.fork &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # 不检出代码、不下载上游缓存或产物、不访问生产。严格复查字符串和整数。
+      - name: 核对申请来源
+        env:
+          REPO: ${{ vars.RELEASE_REPOSITORY }}
+          REPO_ID: ${{ vars.RELEASE_REPOSITORY_ID }}
+          OWNER_ID: ${{ vars.RELEASE_OWNER_ID }}
+          MERGER_ID: ${{ vars.RELEASE_MERGER_ID }}
+          CI_ID: ${{ vars.RELEASE_CI_ID }}
+        run: |
+          python3 -I -B - <<'PY'
+          import json, os, re
+          env = os.environ
+          with open(env["GITHUB_EVENT_PATH"], encoding="utf8") as file:
+              event = json.load(file)
+          repo, ci = event["repository"], event["workflow_run"]
+          if not (
+              repo["full_name"] == env["REPO"] == env["GITHUB_REPOSITORY"]
+              and str(repo["id"]) == env["REPO_ID"]
+              and str(repo["owner"]["id"]) == env["OWNER_ID"]
+              and repo["default_branch"] == "main" and repo["fork"] is False
+              and ci["name"] == "CI" and str(ci["workflow_id"]) == env["CI_ID"]
+              and str(ci["actor"]["id"]) == env["MERGER_ID"]
+              and ci["head_repository"]["id"] == repo["id"]
+              and ci["event"] == "push" and ci["head_branch"] == "main"
+              and ci["head_sha"] == env["GITHUB_SHA"]
+              and re.fullmatch("[0-9a-f]{40}", ci["head_sha"])
+              and ci["status"] == "completed" and ci["conclusion"] == "success"
+          ):
+              raise SystemExit("申请来源不符")
+          print("已登记候选，尚未发布。")
+          PY

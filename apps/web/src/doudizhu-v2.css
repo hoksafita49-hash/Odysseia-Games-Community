@@ -1,0 +1,1011 @@
+/* 桌沿与水景由 LakeTerrace 绘制。以下均按安全区内的牌桌计算。 */
+.surface.d-table.dv-root {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: min(270px, 100dvh);
+  padding: 0;
+  overflow: hidden;
+  user-select: none;
+  text-align: center;
+  color: #fff9df;
+  background: #006b70;
+}
+.surface.dv-root::before {
+  content: none;
+}
+.dv-root .dv-frame {
+  position: absolute;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  container: lake / size;
+  max-width: 2200px;
+  margin-inline: auto;
+  --dv-script: "STKaiti", "KaiTi", "Kaiti SC", "Songti SC", var(--serif, serif);
+  --dv-shadow: 0 2px 2px #042c37, 0 0 5px #002f36;
+  --dv-action-y: 54.8cqh;
+}
+.dv-root .v-tools {
+  inset: 4px 6px auto;
+  --v-counter-top: 0px;
+}
+.dv-root .v-tools .v-control {
+  background: linear-gradient(#268390, #004353 70%);
+  border: 1px solid #ffe492;
+  box-shadow:
+    0 2px 4px #00282d7a,
+    inset 0 1px 3px #f6fffd88;
+  color: #fff0c2;
+}
+.dv-root .v-tools .v-control[aria-expanded="true"] {
+  background: #ffebaf;
+  color: #005069;
+}
+.dv-root .v-tools .v-counter {
+  width: min(39em, 100% - 204px);
+  max-width: none;
+  background: linear-gradient(#083e50f7, #02343bfd);
+  box-shadow:
+    inset 0 0 0 1px #ffdc89,
+    0 4px 10px #01263044;
+}
+.dv-root .v-tools .dv-points {
+  min-width: 0;
+}
+.dv-root .d-bottom {
+  position: absolute;
+  display: flex;
+  top: 1.6%;
+  left: 50%;
+  transform: translateX(-50%);
+  height: min(12cqh, 12cqw);
+  gap: 0.65cqh;
+  padding: 0;
+  pointer-events: none;
+}
+.dv-root .d-bottom .dv-paper {
+  width: auto;
+  aspect-ratio: 0.74;
+  --pip: 60%;
+  --pip-left: 14%;
+}
+.dv-root .d-bottom .dv-paper:where(:first-child) {
+  transform: translateY(4%) rotate(-4deg);
+}
+.dv-root .d-bottom .dv-paper:where(:last-child) {
+  transform: translateY(4%) rotate(4deg);
+}
+/* 地主确定后顺次翻开三张底牌。单张 510ms，两次错峰各 170ms，牌列与点击区不移动。 */
+@media (prefers-reduced-motion: no-preference) {
+  .dv-root .dv-frame:has(> .v-tools[data-reduced="false"]) .d-bottom.dv-reveal {
+    perspective: 38cqh;
+    & > .dv-paper {
+      --dv-turn-delay: 0ms;
+      animation: dv-bottom-turn 510ms ease-in-out var(--dv-turn-delay) both;
+    }
+    & > .dv-paper:nth-child(2) {
+      --dv-turn-delay: 170ms;
+    }
+    & > .dv-paper:last-child {
+      --dv-turn-delay: 340ms;
+    }
+    & > .dv-paper::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background:
+        radial-gradient(
+          ellipse at center,
+          #ffe7a1 0 6%,
+          #197174 7% 12%,
+          #e5ad59 13% 15%,
+          transparent 16%
+        ),
+        repeating-linear-gradient(45deg, transparent 0 4px, #a4e6e229 4px 5px),
+        repeating-linear-gradient(-45deg, transparent 0 4px, #a4e6e229 4px 5px),
+        linear-gradient(145deg, #315084, #0c2143 68%, #1c3253);
+      box-shadow:
+        inset 0 0 0 1px #fff3c4,
+        inset 0 0 0 3px #b89d62;
+      animation: dv-bottom-cover 510ms linear var(--dv-turn-delay) both;
+    }
+  }
+}
+@keyframes dv-bottom-turn {
+  from {
+    rotate: y 0deg;
+  }
+  49.9% {
+    rotate: y 90deg;
+    translate: 0 -8%;
+  }
+  50% {
+    rotate: y -90deg;
+    translate: 0 -8%;
+  }
+  to {
+    rotate: y 0deg;
+    translate: 0 0;
+  }
+}
+@keyframes dv-bottom-cover {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+.dv-root .dv-frame:has(.v-counter) .d-bottom {
+  top: max(63px, 9%);
+  height: min(8.6cqh, 8cqw);
+}
+.dv-root :is(.d-bottom, .dv-trick) .dv-paper:where(:not(.dv-royal)) .dv-emblem {
+  display: none;
+}
+.dv-root .d-seats {
+  display: contents;
+}
+.dv-root .dv-seat {
+  position: absolute;
+  max-width: 26%;
+  top: max(calc(54px + var(--v-avatar-size) / 2), 26%);
+  transform: translateY(-50%);
+  --v-avatar-size: clamp(42px, min(15.8cqh, 8.4cqw), 128px);
+  --v-name-width: 9em;
+  --dv-gilt: linear-gradient(#fffbb9, #bf6d17 47%, #fff3a9 69%, #ca730b);
+}
+.dv-root .d-seats .v-seat {
+  border: 0;
+  background: none;
+  font-size: 14px;
+  padding: 0;
+}
+.dv-root .dv-seat.left,
+.dv-root .dv-seat.near {
+  left: 1.6%;
+}
+.dv-root .dv-seat.right {
+  right: 1.6%;
+}
+.dv-root .dv-seat.near {
+  top: var(--dv-action-y);
+  max-width: 20%;
+  --v-avatar-size: clamp(40px, min(12.4cqh, 6.6cqw), 102px);
+}
+.dv-root .dv-mark {
+  position: absolute;
+  top: calc(100% + 0.2em);
+  left: calc(var(--v-avatar-size) + 0.35em);
+  padding: 0.14em 0.35em;
+  border-radius: 0.3em;
+  background: linear-gradient(100deg, #003c46d9, #07544be6);
+  box-shadow: inset 0 -1px #e5ba6b;
+  font: 800 clamp(12px, min(4cqh, 2.2cqw), 28px) / 1.1 var(--dv-script);
+  color: #ffe89f;
+  text-shadow: var(--dv-shadow);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dv-root .right .dv-mark {
+  left: auto;
+  right: calc(var(--v-avatar-size) + 0.35em);
+}
+.dv-root .near .dv-mark {
+  top: auto;
+  bottom: calc(100% + 0.2em);
+}
+.dv-root .dv-seat .v-seat-button {
+  gap: clamp(5px, 1.3cqh, 11px);
+  padding: 0 1.2cqw 0 0;
+  border-radius: 999px;
+  color: white;
+  text-shadow: var(--dv-shadow);
+  background:
+    linear-gradient(90deg, transparent 3%, #013843e8 32%, #0136449e 79%, transparent) center / 100%
+    80% no-repeat;
+  box-shadow: none;
+}
+.dv-root .dv-seat.right .v-seat-button {
+  flex-direction: row-reverse;
+  padding: 0 0 0 1.2cqw;
+  text-align: right;
+  background-image: linear-gradient(
+    -90deg,
+    transparent 3%,
+    #013843e8 32%,
+    #0136449e 79%,
+    transparent
+  );
+}
+.dv-root .dv-seat .v-avatar {
+  color: #fff7d3;
+  background: radial-gradient(ellipse at 50% 5%, #61c1cb, #085873 47%, #012b46 85%);
+  box-shadow: 0 3px 7px #09232794;
+}
+.dv-root .dv-seat .v-avatar::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: var(--dv-gilt);
+  padding: 2px;
+  mask:
+    linear-gradient(black 0 0) content-box,
+    linear-gradient(black 0 0);
+  mask-composite: exclude;
+}
+.dv-root .dv-seat .v-ring {
+  z-index: 1;
+  color: #ffda43;
+}
+.dv-root .dv-seat .v-seat-copy {
+  gap: 0.5cqh;
+  font: 800 clamp(14px, 3.65cqh, 29px) / 1.1 var(--dv-script);
+}
+.dv-root .dv-seat .v-role {
+  color: #fff1b6;
+  background: linear-gradient(#186354, #02483d);
+  border: 1px solid #ffe098;
+  padding: 0.12em 0.44em;
+  border-radius: 20px;
+  font: 700 clamp(11px, min(2.9cqh, 1.6cqw), 21px) / 1.16 var(--serif, serif);
+  white-space: normal;
+  text-wrap: balance;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.dv-root .dv-seat.dv-lord .v-role {
+  background: linear-gradient(#d65316, #8e1407);
+}
+.dv-root .dv-seat > .dv-crown {
+  position: absolute;
+  width: calc(var(--v-avatar-size) * 0.56);
+  left: 0;
+  top: calc(var(--v-avatar-size) * -0.28);
+  z-index: 2;
+  transform: rotate(-15deg);
+}
+.dv-root .dv-seat.right > .dv-crown {
+  left: auto;
+  right: 0;
+  transform: rotate(15deg);
+}
+.dv-root .dv-seat.right .v-caption {
+  justify-content: end;
+}
+.dv-root .dv-seat .v-away {
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  padding: 1px 5px;
+  background: #58271d;
+  border-radius: 6px;
+}
+.dv-root .dv-seat .v-clock,
+.dv-root .d-stage time {
+  box-sizing: border-box;
+  min-width: 2.15em;
+  height: 2.15em;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 0 0.25em;
+  color: #fff5be;
+  font:
+    800 clamp(13px, 3.45cqh, 27px) / 1 Georgia,
+    var(--serif, serif);
+  white-space: nowrap;
+  background:
+    radial-gradient(#147a78, #003849) padding-box,
+    linear-gradient(#fff6a5, #cd8019, #fffabc, #c57914) border-box;
+  border: 3px solid transparent;
+  box-shadow:
+    0 3px 5px #12353caa,
+    inset 0 2px 4px #001e2cbb;
+  text-shadow: 0 1px 2px #002c39;
+}
+.dv-root .dv-seat .v-clock {
+  position: absolute;
+  bottom: -0.55em;
+  left: calc(var(--v-size) / 2);
+  transform: translateX(-50%);
+  z-index: 2;
+}
+.dv-root .right .v-clock {
+  left: auto;
+  right: calc(var(--v-size) / 2);
+  transform: translateX(50%);
+}
+.dv-root .near .v-clock {
+  top: 50%;
+  left: 22cqw;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  font-size: clamp(16px, min(5cqh, 2.7cqw), 40px);
+}
+.dv-root .d-stage {
+  position: absolute;
+  top: 35%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 45%;
+  color: #fff3bd;
+  text-shadow:
+    0 1px 1px #513212,
+    0 3px 4px #04232c,
+    0 0 9px #012e38;
+  pointer-events: none;
+}
+.dv-root .d-stage h2 {
+  margin: 0;
+  font: 900 clamp(15px, min(6cqh, 3.6cqw), 47px) / 1.15 var(--dv-script);
+  letter-spacing: 0.04em;
+}
+.dv-root .dv-rice {
+  position: absolute;
+  pointer-events: none;
+  inset: -8% -56%;
+  width: 212%;
+  height: 116%;
+  filter: drop-shadow(0 2px 2px #0c413b99);
+}
+.dv-root .dv-frame:not(.dv-follow, .dv-bidding) .d-stage::after {
+  content: "";
+  display: block;
+  height: 5px;
+  margin: 0.7cqh -8% 0;
+  background:
+    linear-gradient(90deg, transparent, #ffe395, transparent) center / 100% 1px no-repeat,
+    radial-gradient(ellipse closest-side, #fff5bd 50%, transparent 66%) center / 9% 100% no-repeat;
+}
+.dv-root .dv-bidding .d-stage {
+  width: min(46cqw, 87cqh);
+  height: 19cqh;
+  top: 33%;
+}
+.dv-root .dv-bidding .d-stage h2,
+.dv-root .dv-follow .d-stage h2 {
+  padding: 0.15em 0.9em;
+  font: 700 clamp(12px, 3.2cqh, 23px) / 1.15 var(--serif, serif);
+  background: linear-gradient(90deg, transparent, #003d4bd6 20% 80%, transparent);
+  color: #fff6d6;
+}
+.dv-root .dv-bidding .d-stage h2 {
+  position: absolute;
+  white-space: nowrap;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: -4.4cqh;
+}
+.dv-root .d-stage time {
+  position: absolute;
+  left: 50%;
+  top: 135%;
+  transform: translateX(-50%);
+}
+.dv-root .dv-follow .d-stage {
+  top: 22%;
+  max-width: 46%;
+}
+.dv-root .dv-frame:has(.v-counter).dv-follow .d-stage {
+  top: 30%;
+}
+.dv-root .dv-trick {
+  --dv-w: min(11.4cqh, 9cqw);
+  --dv-step: min(var(--dv-w) * 0.74, (var(--dv-trick-span, 86cqw) - var(--dv-w)) / var(--dv-n));
+  --pip: min(var(--dv-w) * 0.55, var(--dv-step) * 0.82);
+  --pip-left: calc((var(--dv-step) - var(--pip)) / 2);
+  --crown-width: var(--dv-step);
+  --from-x: 0px;
+  --from-y: 29cqh;
+  position: absolute;
+  width: max-content;
+  display: flex;
+  align-items: stretch;
+  height: calc(var(--dv-w) * 1.42);
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+/* 横屏长牌列只收窄叠距，给两侧的公开提示留位，不改变手牌和按钮的热区。 */
+@container lake (width > 540px) and (aspect-ratio > 1) {
+  .dv-root .d-seats:has(.dv-mark) ~ .dv-trick {
+    --dv-trick-span: 59cqw;
+  }
+}
+.dv-root .dv-trick.left {
+  --from-x: -26cqw;
+  --from-y: -9cqh;
+}
+.dv-root .dv-trick.right {
+  --from-x: 26cqw;
+  --from-y: -9cqh;
+}
+.dv-root .dv-frame:has(.v-counter) .dv-trick {
+  top: 40%;
+  --dv-w: min(9cqh, 9cqw);
+}
+.dv-root .dv-trick .dv-paper {
+  flex: none;
+  width: var(--dv-w);
+  transform-origin: 50% 120%;
+  rotate: calc(var(--dv-fan) * 9deg);
+}
+.dv-root :where(.dv-trick) .dv-paper + .dv-paper {
+  margin-left: calc(var(--dv-step) - var(--dv-w));
+}
+.dv-root .dv-trick .dv-paper:where(:last-child) {
+  --crown-width: 100%;
+  --pip-left: 17%;
+}
+.dv-root .dv-trick:where(.moving) .dv-paper {
+  animation: dv-place 260ms cubic-bezier(0.16, 0.75, 0.21, 1) both;
+  animation-delay: calc(8ms * var(--dv-i));
+}
+/* 顺子沿实际牌列扫光。首尾亮起间隔固定，长短顺都在 720ms 内结束。 */
+.dv-root .dv-trick .dv-effect.straight {
+  position: absolute;
+  inset: 68% 0 auto;
+  height: 44%;
+  pointer-events: none;
+  z-index: 1;
+  animation: dv-swim 720ms linear both;
+}
+.dv-root .dv-koi {
+  display: block;
+  height: 100%;
+  width: auto;
+  transform: translateX(-62%);
+  filter: drop-shadow(0 1px 2px #004c63a6);
+}
+.dv-root .dv-trick .straight ~ .dv-paper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px #ffce48,
+    inset 0 0 10px 2px #ffed83;
+  animation: dv-sheen 180ms ease-out calc(180ms + 360ms * var(--dv-i) / var(--dv-n)) both;
+}
+/* 连对的两道水纹沿牌列相向掠过。最多错开 340ms，长连对仍在水纹收束前落稳。 */
+.dv-root .dv-trick .dv-effect.pairs {
+  position: absolute;
+  inset: 66% 0 auto;
+  height: 46%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+  animation: dv-pair-flow 740ms linear both;
+}
+.dv-root .dv-stream {
+  position: absolute;
+  inset: 0;
+  color: #6df4ed;
+}
+.dv-root .dv-stream:last-child {
+  scale: -1 1;
+  color: #ffce63;
+}
+.dv-root .dv-stream svg {
+  display: block;
+  width: 47%;
+  height: 100%;
+  filter: drop-shadow(0 1px 2px #004c63a6);
+  animation: dv-ripple 740ms ease-out both;
+}
+.dv-root .dv-trick :where(.pairs) ~ .dv-paper {
+  --dv-pair-delay: calc(var(--dv-i) * min(85ms, 680ms / (var(--dv-n) - 1)));
+  animation-delay: var(--dv-pair-delay);
+}
+.dv-root .dv-trick .pairs ~ .dv-paper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 8px 2px #59dace;
+  animation: dv-sheen 180ms ease-out calc(165ms + var(--dv-pair-delay)) both;
+}
+@keyframes dv-pair-flow {
+  0%,
+  16%,
+  100% {
+    opacity: 0;
+  }
+  30%,
+  78% {
+    opacity: 1;
+  }
+}
+@keyframes dv-ripple {
+  0%,
+  16% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(48%);
+  }
+}
+@keyframes dv-sheen {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes dv-swim {
+  0%,
+  25% {
+    opacity: 0;
+    transform: translate(0, 20%);
+  }
+  36% {
+    opacity: 1;
+    transform: translate(14%, -10%);
+  }
+  60% {
+    transform: translate(57%, 8%);
+  }
+  86% {
+    opacity: 1;
+    transform: translate(96%, -18%);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(107%, 4%);
+  }
+}
+@keyframes dv-place {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x), var(--from-y)) scale(0.7);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 牌列只让露角占据命中区，末张保留全宽。滑动时牌底不动，只有牌面抬起。 */
+.dv-root .d-controls {
+  --dv-width: 97cqw;
+  --dv-h: 29.6cqh;
+  --dv-w: min(17.8cqh, 16.5cqw);
+  --dv-lift: calc(var(--dv-h) * 0.125);
+  --dv-gap: 2.9cqh;
+  position: absolute;
+  bottom: var(--dv-gap);
+  width: var(--dv-width);
+  height: var(--dv-h);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.dv-root .d-hand {
+  --dv-step: min(var(--dv-w) * 0.66, (var(--dv-width) - var(--dv-w)) / var(--dv-n));
+  --pip: min(var(--dv-w) * 0.46, var(--dv-step) * 0.76);
+  --pip-left: calc((var(--dv-step) - var(--pip)) / 2);
+  --crown-width: var(--dv-step);
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  max-width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0 auto;
+  gap: 0;
+  touch-action: none;
+  pointer-events: auto;
+  -webkit-touch-callout: none;
+}
+.dv-root .d-hand button,
+.dv-root .d-hand button:disabled,
+.dv-root .d-hand button[aria-pressed="true"] {
+  position: relative;
+  appearance: none;
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  top: 0;
+  width: var(--dv-step);
+  border: none;
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  margin: 0;
+  opacity: 1;
+  overflow: visible;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.dv-root .d-hand button:last-of-type {
+  width: var(--dv-w);
+  --crown-width: var(--dv-w);
+}
+.dv-root .d-hand button .dv-paper {
+  width: var(--dv-w);
+  transition:
+    transform 130ms ease-out,
+    box-shadow 130ms;
+}
+.dv-root .d-hand button:not(:last-of-type) .dv-emblem {
+  display: none;
+}
+.dv-root .d-hand button[aria-pressed="true"] .dv-paper {
+  transform: translateY(calc(-1 * var(--dv-lift)));
+  box-shadow:
+    inset 0 0 0 2px #fff093,
+    0 0 8px #fff49d,
+    0 9px 8px #14251dc9;
+}
+.dv-root .d-hand button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--dv-lift)) 0 0;
+}
+.dv-root .d-hand button:focus-visible {
+  outline: none;
+  z-index: auto;
+}
+.dv-root .d-hand button:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: auto 1px -5px 0;
+  height: 5px;
+  background: #fff69c;
+  border-radius: 5px;
+}
+.dv-root .dv-peek {
+  display: none;
+  position: absolute;
+  width: 52px;
+  height: 76px;
+  bottom: calc(100% + var(--dv-lift) + 4px);
+  left: clamp(0px, var(--dv-step) * var(--dv-i) - 16px, 100% - 52px);
+  pointer-events: none;
+  --pip: 43%;
+  --pip-left: 8%;
+  --crown-width: 100%;
+}
+.dv-root .d-controls .moves {
+  position: absolute;
+  top: calc(var(--dv-action-y) - 100cqh + var(--dv-h) + var(--dv-gap));
+  left: 52%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  gap: min(2.5cqw, 5.4cqh);
+  pointer-events: auto;
+}
+.dv-root .d-controls .moves button {
+  --edge: linear-gradient(#ffffdc 1%, #ffe481 36%, #bf6d1b 72%, #fff092);
+  --glaze: linear-gradient(#3fbbd8 0%, #087ea0 42%, #00577c 54%, #006989 85%, #24b6be 100%);
+  position: relative;
+  box-sizing: border-box;
+  min-width: clamp(74px, 15.8cqw, 260px);
+  min-height: clamp(44px, 10.2cqh, 84px);
+  padding: 0.08em 0.7em;
+  color: #fffdf1;
+  white-space: nowrap;
+  font: 900 clamp(17px, min(5.7cqh, 3.3cqw), 43px) / 1.08 var(--dv-script);
+  letter-spacing: 0.07em;
+  text-shadow:
+    0 2px 2px #003756,
+    0 0 3px #00365f;
+  background:
+    var(--glaze) padding-box,
+    var(--edge) border-box;
+  border: clamp(2px, 0.36cqh, 4px) solid transparent;
+  border-radius: 999px;
+  box-shadow:
+    0 3px #894418,
+    0 6px 7px #00232c80,
+    inset 0 2px 4px #f9ffffba,
+    inset 0 -4px 6px #63f0f250;
+  transition:
+    transform 95ms,
+    filter 95ms;
+}
+.dv-root .d-controls .moves button::before {
+  content: "";
+  position: absolute;
+  top: 6%;
+  left: 12%;
+  right: 12%;
+  height: 17%;
+  background: linear-gradient(105deg, #ffffffe0, transparent 32%, #ffffff2e 80%, #ffffffe0);
+  border-radius: 100% 100% 40% 20%;
+  pointer-events: none;
+}
+.dv-root .d-controls .moves:has(button:where(:nth-child(3))) button {
+  min-width: 13.2cqw;
+}
+.dv-root .d-controls .moves button:nth-child(2):where(:not(:last-child)) {
+  --glaze: linear-gradient(#efffff, #8be9df 48%, #4ac9bc 55%, #a3ffdc);
+  color: #063f56;
+  text-shadow: 0 1px #fff;
+}
+.dv-root .d-controls .moves button:last-child {
+  --glaze: linear-gradient(#ffdf41, #ff9c19 33%, #ff6900 58%, #ff7300 78%, #ffb522);
+  box-shadow:
+    0 3px #a5380e,
+    0 6px 8px #2e281477,
+    0 0 12px #ffdc507a,
+    inset 0 2px 4px #fff9cb,
+    inset 0 -4px 6px #ffe24b;
+  text-shadow:
+    0 2px 1px #c33300,
+    0 0 3px #ae2205;
+}
+.dv-root .d-controls .moves button:disabled {
+  opacity: 0.72;
+  filter: saturate(0.55);
+}
+.dv-root .d-controls .moves button:where(:enabled):active {
+  transform: translateY(3px);
+  filter: brightness(0.93);
+}
+.dv-root .d-controls .moves button:focus-visible {
+  outline: 3px solid #fffac3;
+  outline-offset: 4px;
+}
+
+/* 打开记牌器时底牌下移；叫抢卷轴让出顶部的金冠区域。 */
+.dv-root .dv-frame:has(.v-counter).dv-bidding .dv-decree .dv-crown {
+  display: none;
+}
+.dv-root .dv-frame:has(.v-counter).dv-bidding .d-stage {
+  top: 35%;
+  height: 15cqh;
+}
+.dv-root .dv-frame:has(.v-counter).dv-bidding .d-stage h2 {
+  bottom: -4cqh;
+}
+@container lake (max-height: 340px) {
+  .dv-root .dv-bidding .d-stage {
+    height: 17cqh;
+    top: 32%;
+  }
+  .dv-root .dv-bidding .d-stage h2 {
+    bottom: -5cqh;
+  }
+  .dv-root .dv-frame:has(.v-counter) .d-bottom {
+    height: 7cqh;
+    top: 61px;
+  }
+  .dv-root .dv-frame:has(.v-counter).dv-bidding .d-stage {
+    height: 13cqh;
+  }
+  .dv-root .dv-frame:has(.v-counter).dv-bidding .d-stage h2 {
+    bottom: -5cqh;
+  }
+  .dv-root .dv-frame:has(.v-counter).dv-follow .d-stage {
+    top: 31.5%;
+  }
+  .dv-root .dv-frame:has(.v-counter) .dv-trick {
+    --dv-w: 8cqh;
+  }
+  .dv-root .near .dv-mark {
+    left: 0;
+    bottom: calc(100% + 0.3 * var(--v-avatar-size));
+  }
+  .dv-root .dv-seat {
+    --v-avatar-size: 40px;
+  }
+  .dv-root .dv-seat .v-seat-button {
+    padding-block: 0;
+  }
+  .dv-root .dv-seat .v-role {
+    font-size: 11px;
+  }
+}
+@container lake (max-width: 720px) {
+  .dv-root .dv-seat .v-seat-copy {
+    font-size: 13px;
+  }
+  .dv-root .dv-seat .v-seat-button {
+    padding-inline: 0;
+  }
+  .dv-root .dv-seat.near {
+    max-width: 19%;
+  }
+  .dv-root .dv-seat .v-role {
+    padding: 0.12em 0.28em;
+  }
+  .dv-root .dv-peek {
+    display: block;
+  }
+}
+@container lake (aspect-ratio < 1.5) {
+  .dv-root .dv-seat.near {
+    max-width: 23%;
+  }
+  .dv-root .near .v-clock {
+    left: 25cqw;
+  }
+  .dv-root .d-controls .moves {
+    left: 55%;
+  }
+  .dv-root .dv-seat .v-seat-copy {
+    font-size: clamp(12px, 2cqw, 23px);
+  }
+  .dv-root .dv-seat .v-role {
+    font-size: clamp(11px, 1.5cqw, 19px);
+  }
+}
+@container lake (max-width: 540px) or (aspect-ratio <= 1) {
+  .dv-root .dv-rice {
+    display: none;
+  }
+  .dv-root .dv-seat {
+    --v-avatar-size: clamp(34px, 10cqw, 60px);
+    top: 25%;
+    max-width: 45%;
+  }
+  .dv-root .dv-seat.left {
+    left: 2.3%;
+  }
+  .dv-root .dv-seat.right {
+    right: 2.3%;
+  }
+  .dv-root .dv-seat.near {
+    left: 2.3%;
+    top: 55%;
+    max-width: 45%;
+  }
+  .dv-root .near .v-clock {
+    top: auto;
+    bottom: -0.65em;
+    left: calc(var(--v-size) / 2);
+    transform: translateX(-50%);
+    font-size: 13px;
+  }
+  .dv-root .dv-seat .v-clock {
+    font-size: 13px;
+  }
+  .dv-root .dv-seat .v-seat-button {
+    gap: 6px;
+    padding: 0;
+  }
+  .dv-root .dv-seat .v-role {
+    font-size: 12px;
+  }
+  .dv-root .d-bottom {
+    top: 1.8%;
+    height: 11.5cqw;
+  }
+  .dv-root .v-tools .v-counter {
+    width: 100%;
+    padding: 4px 6px;
+    --v-counter-top: 48px;
+  }
+  .dv-root .dv-frame:has(.v-counter) .d-bottom {
+    top: 2%;
+    height: 11cqw;
+  }
+  .dv-root .d-stage,
+  .dv-root .dv-follow .d-stage,
+  .dv-root .dv-frame:has(.v-counter).dv-follow .d-stage {
+    top: 54%;
+    left: 73%;
+    max-width: 50%;
+  }
+  .dv-root .d-stage h2,
+  .dv-root .dv-bidding .d-stage h2,
+  .dv-root .dv-follow .d-stage h2 {
+    font-size: clamp(13px, 4.1cqw, 22px);
+    padding: 0.18em 0.35em;
+    white-space: normal;
+  }
+  .dv-root :is(.dv-bidding, .dv-frame:has(.v-counter).dv-bidding) .d-stage {
+    top: 40%;
+    left: 50%;
+    width: 90cqw;
+    max-width: 90%;
+    height: min(15cqh, 23cqw);
+  }
+  .dv-root .dv-bidding .d-stage h2,
+  .dv-root .dv-frame:has(.v-counter).dv-bidding .d-stage h2 {
+    top: calc(14cqh + 50%);
+    bottom: auto;
+    left: 76%;
+    width: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .dv-root .d-stage time {
+    top: calc(14cqh + 50%);
+    transform: translate(-50%, -50%);
+  }
+  .dv-root .dv-trick,
+  .dv-root .dv-frame:has(.v-counter) .dv-trick {
+    --dv-w: min(10cqh, 14cqw);
+    top: 40%;
+  }
+  .dv-root .d-controls {
+    --dv-h: min(25cqh, 33cqw);
+    --dv-w: min(16cqh, 19cqw);
+    --dv-gap: 4.5cqh;
+  }
+  .dv-root .d-controls .moves {
+    top: auto;
+    bottom: calc(100% + var(--dv-lift) + 2cqh);
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 3cqw;
+  }
+  .dv-root .d-controls .moves button,
+  .dv-root .d-controls .moves:has(button:where(:nth-child(3))) button {
+    min-width: 25cqw;
+    min-height: 44px;
+    padding: 0.15em 0.55em;
+    font-size: clamp(16px, 5cqw, 24px);
+  }
+}
+@container lake (max-width: 540px) and (max-height: 600px) {
+  .dv-root .dv-mark {
+    top: auto;
+    bottom: calc(100% + 0.2em);
+  }
+  .dv-root .near .dv-mark {
+    left: calc(var(--v-avatar-size) + 0.35em);
+    top: calc(100% + 0.2em);
+    bottom: auto;
+  }
+  .dv-root .dv-seat {
+    top: 29%;
+  }
+  .dv-root .dv-seat.near {
+    top: 52%;
+  }
+  .dv-root .d-controls {
+    --dv-h: 22cqh;
+    --dv-gap: 3cqh;
+  }
+  .dv-root .dv-trick,
+  .dv-root .dv-frame:has(.v-counter) .dv-trick {
+    --dv-w: 8.5cqh;
+  }
+  .dv-root :is(.dv-bidding, .dv-frame:has(.v-counter).dv-bidding) .d-stage {
+    top: 42%;
+    height: 10cqh;
+  }
+  .dv-root .dv-bidding .d-stage h2,
+  .dv-root .dv-frame:has(.v-counter).dv-bidding .d-stage h2 {
+    top: calc(11cqh + 50%);
+  }
+  .dv-root .dv-decree .dv-crown {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dv-root .dv-trick:where(.moving) .dv-paper {
+    animation: none;
+  }
+  .dv-root .d-hand button[aria-pressed] .dv-paper,
+  .dv-root .d-controls .moves button {
+    transition: none;
+  }
+}

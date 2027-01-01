@@ -1,0 +1,171 @@
+# 仅 edge 的宿主回环端口对外。业务使用共享的容器回环与两条 Unix 套接字。
+x-logs: &logs
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+x-runtime: &runtime
+  image: ${OG_PROJECT}-runtime:${OG_REVISION:?missing revision}
+  network_mode: service:db
+  read_only: true
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /run/user/1000/credentials:mode=0700
+    - /tmp:mode=1777
+  volumes:
+    - areas:/home/game-runner/odysseia/production/state/discord
+    - backend:/run/user/1000/odysseia-production
+    - gateway:/run/user/1000/odysseia-bot
+  stop_grace_period: 70s
+  logging: *logs
+
+services:
+  db:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    ports: ["127.0.0.1:${OG_PORT:?missing port}:8080"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/pg-private/admin
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=trust"
+      PGPORT: "55581"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db.sql:/run/og-first.sql:ro
+    tmpfs: [/run/pg-private]
+    secrets: [postgresAdmin, postgresPassword]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        # 主机上的构建清单只允许部署者读取。由容器内的初始化用户交给 postgres。
+        cat /run/og-first.sql > /docker-entrypoint-initdb.d/10-app.sql
+        chown postgres:postgres /docker-entrypoint-initdb.d/10-app.sql
+        cat /run/secrets/postgresAdmin > /run/pg-private/admin
+        cat /run/secrets/postgresPassword > /run/pg-private/app
+        mkdir -p /var/lib/postgresql/18
+        chown postgres:postgres /var/lib/postgresql/18 /run/pg-private /run/pg-private/*
+        chmod 700 /run/pg-private
+        umask 022
+        exec docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1 -p 55581 -c log_statement=none -c log_min_error_statement=panic
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-p", "55581", "-U", "postgres"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+    logging: *logs
+  cache:
+    image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    network_mode: service:db
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    volumes:
+      - rdata:/data
+    tmpfs: [/run/redis-private]
+    secrets: [redisPassword]
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        { echo 'bind 127.0.0.1'; echo 'port 56581'; echo 'appendonly yes'; echo 'dir /data'
+          printf 'requirepass %s\n' "$$(cat /run/secrets/redisPassword)"
+        } >/run/redis-private/redis.conf
+        chown redis:redis /run/redis-private /run/redis-private/redis.conf
+        chmod 700 /run/redis-private
+        umask 022
+        exec docker-entrypoint.sh redis-server /run/redis-private/redis.conf
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/redisPassword) redis-cli -h 127.0.0.1 -p 56581 ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logs
+  archive:
+    profiles: [tools]
+    image: ${OG_PROJECT}-runtime:${OG_REVISION}
+    network_mode: none
+    read_only: true
+    volumes:
+      - areas:/data
+    secrets: [deployment]
+    command: ["node","deploy/selfhost/areas.mjs","read"]
+    logging: *logs
+  migrate:
+    profiles: [tools]
+    image: ${OG_PROJECT}-runtime:${OG_REVISION}
+    network_mode: service:db
+    secrets: [postgresPassword]
+    read_only: true
+    command: ["node","deploy/selfhost/migrate.mjs"]
+    logging: *logs
+  api:
+    <<: *runtime
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+      cache: {condition: service_healthy}
+    secrets: [deployment, postgresPassword, redisPassword, sessionSecret, clientSecret]
+    command: ["flock","-n","-F","/run/user/1000/odysseia-production/lock","node","deploy/selfhost/boot.mjs","api"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3061/ready').then(async r=>process.exit(r.ok&&(await r.json()).status==='ready'?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      start_interval: 3s
+      start_period: 15s
+      timeout: 5s
+      retries: 4
+  bot:
+    <<: *runtime
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    secrets: [deployment, botToken]
+    command: ["flock","-n","-F","/run/user/1000/odysseia-bot/lock","node","deploy/selfhost/boot.mjs","bot"]
+    healthcheck:
+      test: ["CMD","node","-e","const fs=require('node:fs'), p='/run/user/1000/odysseia-bot/';if(!fs.statSync(p+'production.sock').isSocket() || fs.readFileSync(p+'gateway-state','utf8')!=='ready')process.exit(1)"]
+      interval: 20s
+      start_interval: 3s
+      start_period: 45s
+      timeout: 4s
+      retries: 3
+  maintenance:
+    <<: *runtime
+    profiles: [tools]
+    secrets: [deployment, botToken]
+    command: ["node","deploy/selfhost/boot.mjs","register"]
+  web:
+    image: ${OG_PROJECT}-web:${OG_REVISION}
+    network_mode: service:db
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    logging: *logs
+    healthcheck:
+      test: ["CMD","wget","--quiet","--spider","--header","Host: ${OG_HOST}","http://127.0.0.1:8080/"]
+      interval: 15s
+      start_interval: 3s
+      start_period: 10s
+      timeout: 5s
+      retries: 4
+
+volumes:
+  pgdata:
+  rdata:
+  areas:
+  backend:
+  gateway:
+
+secrets:
+  deployment:
+    file: ${OG_CONFIG:?missing config}/releases/${OG_REVISION}.json
+  postgresAdmin:
+    file: ${OG_CONFIG}/postgresAdmin
+  postgresPassword:
+    file: ${OG_CONFIG}/postgresPassword
+  redisPassword:
+    file: ${OG_CONFIG}/redisPassword
+  sessionSecret:
+    file: ${OG_CONFIG}/sessionSecret
+  clientSecret:
+    file: ${OG_CONFIG}/clientSecret
+  botToken:
+    file: ${OG_CONFIG}/botToken

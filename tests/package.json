@@ -1,0 +1,25 @@
+{
+  "name": "@odysseia/tests",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "@odysseia/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@odysseia/server": "workspace:*",
+    "@odysseia/bot": "workspace:*",
+    "@odysseia/auth": "workspace:*",
+    "@odysseia/database": "workspace:*",
+    "vitest": "5.1.2",
+    "socket.io-client": "4.8.4",
+    "@odysseia/game-sdk": "workspace:*",
+    "@odysseia/bluff-deck": "workspace:*",
+    "@odysseia/bomb-party": "workspace:*",
+    "@odysseia/doudizhu": "workspace:*",
+    "@odysseia/xiangqi": "workspace:*",
+    "@odysseia/mahjong": "workspace:*"
+  }
+}

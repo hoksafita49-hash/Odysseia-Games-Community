@@ -1,0 +1,42 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    {
+      "path": "../bot"
+    },
+    {
+      "path": "../../packages/core"
+    },
+    {
+      "path": "../../packages/database"
+    },
+    {
+      "path": "../../packages/auth"
+    },
+    {
+      "path": "../../packages/game-sdk"
+    },
+    {
+      "path": "../../games/bluff-deck"
+    },
+    {
+      "path": "../../games/bomb-party"
+    },
+    {
+      "path": "../../games/doudizhu"
+    },
+    {
+      "path": "../../games/mahjong"
+    },
+    {
+      "path": "../../games/xiangqi"
+    }
+  ]
+}

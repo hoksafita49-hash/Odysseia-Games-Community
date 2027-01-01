@@ -1,0 +1,19 @@
+{
+  "name": "@odysseia/database",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./dist/index.js",
+    "./party": "./dist/party.js",
+    "./rooms": "./dist/rooms.js"
+  },
+  "dependencies": {
+    "@odysseia/core": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

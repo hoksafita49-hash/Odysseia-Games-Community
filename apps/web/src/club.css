@@ -1,0 +1,515 @@
+.club {
+  --edge: clamp(16px, 6vw, 96px);
+  padding: env(safe-area-inset-top) max(env(safe-area-inset-right), var(--edge))
+    max(32px, env(safe-area-inset-bottom)) max(env(safe-area-inset-left), var(--edge));
+  min-height: 100vh;
+}
+@supports (height: 100dvh) {
+  .club {
+    min-height: 100dvh;
+  }
+}
+.club-bar,
+.club-heading,
+.caption,
+.club-actions,
+.limits,
+.person,
+.book {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.club-bar,
+.catalog,
+.waiting {
+  max-width: 80rem;
+  margin: auto;
+}
+.club-bar {
+  border-bottom: 1px solid var(--line);
+  min-height: clamp(74px, 10vh, 94px);
+}
+.club-bar .game-brand {
+  margin-right: auto;
+}
+.club-bar > .current {
+  color: var(--green);
+  font-weight: 700;
+  margin-right: auto;
+  border-bottom: 3px solid;
+  line-height: 3;
+}
+.club-bar:has(.current) .game-brand {
+  margin-right: 32px;
+}
+.person,
+.book,
+button.art {
+  cursor: pointer;
+}
+.person,
+.book {
+  color: var(--green);
+  font-weight: 600;
+  min-height: 44px;
+}
+.person {
+  max-width: 16rem;
+  padding-inline: 6px;
+}
+.portrait {
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  background: #e7eadb;
+  color: #125842;
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  font-weight: 700;
+  flex: none;
+}
+.portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.club bdi {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.club-heading,
+.caption,
+.limits {
+  justify-content: space-between;
+}
+.club-heading {
+  margin: clamp(22px, 4vh, 44px) 0 clamp(18px, 3vh, 36px);
+}
+.club h1 {
+  font: 700 clamp(1.65rem, 3vw, 2.5rem) / 1.25 var(--serif);
+  letter-spacing: -0.04em;
+}
+.club h2,
+.club h3 {
+  font: 700 clamp(1.25rem, 1.8vw, 1.5rem) / 1.4 var(--serif);
+}
+.club h3 {
+  margin: 1em 0 0.25em;
+}
+.outline-btn.game-button {
+  padding: 10px 18px;
+  border: 1px solid #bac8b8;
+}
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 28px) clamp(16px, 1.7vw, 24px);
+}
+.art {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 2.12;
+  border-radius: 14px;
+  background: #e7eadb;
+}
+.art::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 100%;
+  aspect-ratio: 6.08;
+  background: url(./prints.webp) no-repeat;
+  background-size: auto 304%;
+  background-position: 0 calc(.4% + var(--row, 0) * 49.5%);
+  transform: translateX(calc(-25% - var(--col, 0) * 50%));
+  transition: scale 0.2s ease-out;
+}
+.art span {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  border-radius: 8px;
+  background: var(--green);
+  color: white;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 5px 12px;
+}
+.caption {
+  margin-top: 14px;
+  align-items: flex-start;
+}
+.caption .game-button {
+  width: auto;
+  font-size: 1rem;
+  min-height: 48px;
+  padding: 10px 18px;
+  align-self: center;
+}
+.caption small,
+.waiting p {
+  color: var(--muted);
+}
+.caption small {
+  font-size: 0.9375rem;
+}
+.book {
+  font-size: 0.9375rem;
+  gap: 6px;
+  margin: -6px 0 -10px;
+}
+.waiting {
+  max-width: 48rem;
+  text-align: center;
+  padding-top: clamp(20px, 5vh, 60px);
+}
+.room-art {
+  aspect-ratio: 3.2;
+}
+.room-title {
+  margin: 24px auto;
+}
+.waiting h1 {
+  margin-bottom: 6px;
+}
+.chairs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 24px;
+  border-block: 1px solid var(--line);
+  padding: 24px 0;
+}
+.chairs li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+  justify-content: center;
+  color: var(--muted);
+}
+.chairs strong {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.chairs small {
+  color: var(--green);
+  font-size: 0.875rem;
+}
+.chairs .portrait,
+.member .portrait {
+  width: 72px;
+  height: 72px;
+  font: 700 1.65rem var(--serif);
+  margin-bottom: 6px;
+}
+.chairs .vacant {
+  border: 1px dashed #aab9a4;
+  background: none;
+  color: #738576;
+}
+.club-actions {
+  max-width: 26rem;
+  justify-content: center;
+  margin: 24px auto 0;
+}
+.club-actions .game-button {
+  flex: 1;
+  min-height: 54px;
+}
+.limits label {
+  padding: 16px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.limits {
+  margin-bottom: 12px;
+}
+.limits input {
+  accent-color: var(--green);
+  width: 20px;
+  height: 20px;
+}
+.outcome {
+  max-width: 32rem;
+}
+.outcome h1 {
+  margin: 32px 0 14px;
+}
+.outcome p {
+  margin-top: 14px;
+}
+.member {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.member bdi {
+  font-size: 1.25rem;
+  font-weight: 700;
+  white-space: normal;
+}
+.member .game-button {
+  margin-top: 24px;
+}
+.club-field {
+  display: block;
+  margin: 12px 0 18px;
+  border: 1px solid #acbbac;
+  padding: 10px;
+  width: 100%;
+  border-radius: 10px;
+}
+.notice {
+  text-align: center;
+  background: #fff0ce;
+  color: #503822;
+}
+.club .game-dialog [role="alert"] {
+  margin: 12px 0 0;
+  color: #892f1d;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  button.art:hover::before {
+    scale: 1.025;
+    transform-origin: calc(25% + var(--col, 0) * 50%) center;
+  }
+}
+@media (max-width: 960px) {
+  .shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .club {
+    --edge: 4vw;
+  }
+  .club-bar > .current {
+    display: none;
+  }
+  .club-bar:has(.current) .game-brand {
+    margin-right: auto;
+  }
+}
+@media (max-width: 620px) {
+  .club {
+    --edge: 5vw;
+  }
+  .club-bar {
+    min-height: 70px;
+    gap: 4px;
+  }
+  .person bdi {
+    display: none;
+  }
+  .person {
+    padding: 0;
+  }
+  .club-heading {
+    margin: 22px 0 18px;
+  }
+  .outline-btn.game-button {
+    padding: 8px 12px;
+    font-size: 0.9375rem;
+  }
+  .shelf {
+    gap: 22px 14px;
+  }
+  .art {
+    border-radius: 11px;
+  }
+  .shelf article:first-child {
+    grid-column: span 2;
+  }
+  .shelf article:not(:first-child) .art {
+    aspect-ratio: 1.5;
+  }
+  .shelf article:not(:first-child) h2 {
+    font-size: 1.125rem;
+  }
+  .caption {
+    margin-top: 10px;
+  }
+  .caption small {
+    font-size: 0.8125rem;
+  }
+  .chairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 18px;
+    padding-block: 16px;
+    margin-bottom: 16px;
+  }
+  .chairs .portrait {
+    height: 48px;
+    width: 48px;
+    font-size: 1.25rem;
+  }
+  .room-art {
+    aspect-ratio: 2.4;
+  }
+  .room-title {
+    margin: 16px auto;
+  }
+  .waiting {
+    padding-top: 18px;
+  }
+  .waiting p {
+    font-size: 0.875rem;
+  }
+  .club-actions {
+    margin-top: 16px;
+  }
+}
+@media (max-width: 360px) {
+  .club-bar .game-brand {
+    font-size: 1.05rem;
+  }
+  .caption .game-button {
+    padding: 10px;
+  }
+  .limits {
+    flex-wrap: wrap;
+  }
+}
+
+.outcome p {
+  overflow-wrap: anywhere;
+}
+.recovery {
+  max-width: 30rem;
+  padding-top: min(15dvh, 120px);
+}
+.recovery p {
+  margin-top: 12px;
+}
+.outcome .notice {
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.club-actions .game-button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.club-field[aria-invalid="true"] {
+  border-color: #892f1d;
+}
+@media (max-width: 360px), (max-height: 510px) {
+  .outcome .art {
+    display: none;
+  }
+  .outcome h1 {
+    margin: 12px 0;
+  }
+  .club-actions .game-button {
+    padding-inline: 8px;
+    font-size: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .club .art::before {
+    transition: none;
+  }
+}
+@media (min-width: 961px) {
+  .waiting {
+    padding-top: 28px;
+  }
+  .room-art {
+    aspect-ratio: 3.6;
+  }
+  .waiting .club-heading {
+    margin: 12px 0;
+  }
+}
+@media (max-height: 510px) and (min-width: 640px) {
+  .waiting .room-art {
+    display: none;
+  }
+  .waiting .room-title {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin: 0;
+  }
+  .waiting .club-heading {
+    margin: 0;
+  }
+  .waiting {
+    padding-top: 10px;
+  }
+  .waiting .chairs {
+    padding: 10px 0;
+    margin-bottom: 6px;
+  }
+  .chairs .portrait {
+    width: 44px;
+    height: 44px;
+    font-size: 1.125rem;
+  }
+  .waiting .club-actions {
+    margin-top: 8px;
+  }
+  .club-bar {
+    min-height: 48px;
+  }
+}
+@media (max-height: 640px) and (max-width: 639px) {
+  .waiting .room-art {
+    display: none;
+  }
+  .waiting .room-title,
+  .waiting .club-heading {
+    margin: 0;
+  }
+  .chairs {
+    row-gap: 8px;
+    margin-bottom: 10px;
+    padding-block: 8px;
+  }
+  .waiting {
+    padding-top: 8px;
+  }
+  .chairs .portrait {
+    width: 40px;
+    height: 40px;
+    font-size: 1.125rem;
+    margin-bottom: 0;
+  }
+  .club-bar {
+    min-height: 54px;
+  }
+}
+
+.awaiting {
+  text-align: center;
+  background: var(--soft);
+  color: var(--green);
+  font-weight: 600;
+  padding: 8px;
+}
+
+@media (min-width: 480px) and (max-height: 360px) {
+  .club:has(+ :is(.xq-stable, .xq-smother, .xq-corner)) .outcome {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: 12px;
+  }
+  .club:has(+ :is(.xq-stable, .xq-smother, .xq-corner)) .outcome :is(h1, p) {
+    margin: 0;
+  }
+  .club:has(+ :is(.xq-stable, .xq-smother, .xq-corner)) .outcome .game-button {
+    flex-basis: 100%;
+  }
+}

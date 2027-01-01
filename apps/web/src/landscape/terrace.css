@@ -1,0 +1,109 @@
+/* 远景与桌台分层。桌沿跟容器内宽变化，触控只落到真实控件。 */
+.surface.m-table.m-v2:is([data-stage]) {
+  background:
+    linear-gradient(0deg, #062d30b5, #19463d24 65%),
+    url("./bamboo.webp") center / cover no-repeat #154342;
+  isolation: isolate;
+}
+.surface.m-table.m-v2[data-stage]::before {
+  background: linear-gradient(125deg, #fee59730 5%, transparent 24%);
+  filter: none;
+}
+.surface.m-table.m-v2 .mj-rim {
+  clip-path: polygon(18.5% 0, 81.5% 0, 100% 100%, 0 100%);
+  max-width: 2160px;
+  margin: auto;
+  background: linear-gradient(
+    105deg,
+    #2c200e 10%,
+    #b37941 14%,
+    #ffd98c 15%,
+    #804829 16%,
+    #35221c 18%,
+    #ad7c4b 50%,
+    #482214 79%,
+    #bc8457 92%,
+    #3c241c
+  );
+}
+.surface.m-table.m-v2 .mj-rim::before,
+.surface.m-table.m-v2 .mj-rim::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(19.65% 0, 80.35% 0, 98.85% 100%, 1.15% 100%);
+}
+.surface.m-table.m-v2 .mj-rim::after {
+  clip-path: polygon(19.9% 0, 80.1% 0, 98.6% 100%, 1.4% 100%);
+  box-shadow: inset 0 3px 13px #002b23d0;
+  background:
+    url("./felt.svg") 0 0 / 156px 156px,
+    radial-gradient(ellipse at 44% 40%, #18847a, #086458 42%, #07473f 68%, #032e2c 88%);
+  background-blend-mode: soft-light, normal;
+}
+.surface.m-table.m-v2.m-sichuan .mj-rim::after {
+  background:
+    url("./felt.svg") 0 0 / 162px 162px,
+    radial-gradient(ellipse at 46% 38%, #13775b, #00533c 49%, #003b2f 68%, #00281c 88%);
+  background-blend-mode: soft-light, normal;
+}
+.surface.m-table.m-v2 .mj-rim::before {
+  background: linear-gradient(
+    115deg,
+    #b97c39,
+    #ffd68c 13%,
+    #a57236 27%,
+    #ffeabd 54%,
+    #99602a 77%,
+    #ffe6b5 92%,
+    #775329
+  );
+}
+@media (orientation: portrait) {
+  .surface.m-table.m-v2[data-stage] {
+    background-position: left top;
+  }
+}
+.m-v2 .mj-dealer .v-avatar::after {
+  inset: auto -3px -2px auto;
+  height: 1.4em;
+  z-index: 2;
+}
+.m-v2 .m-bar .moves button:disabled {
+  opacity: 1;
+  filter: saturate(0.6) brightness(0.81);
+}
+@container mj (min-width: 600px) and (min-aspect-ratio: 6 / 5) {
+  .m-v2 .m-bar:not(:has(.mj-many)) {
+    padding-right: 6.5%;
+  }
+  .m-v2.m-sichuan:is([data-stage="exchange"], [data-stage="declare"]) .m-bar {
+    position: static;
+    padding-inline: 0;
+    margin-inline: auto;
+    justify-content: center;
+  }
+  .m-v2.m-sichuan:is([data-stage="exchange"], [data-stage="declare"]) .m-bar p {
+    position: absolute;
+    left: 5%;
+    max-width: 23%;
+    height: auto;
+    line-height: 1.15;
+  }
+  .m-v2.m-sichuan:is([data-stage="exchange"], [data-stage="declare"])
+    .m-bar
+    .moves
+    button:not([data-suit]) {
+    min-width: clamp(108px, 15cqw, 210px);
+  }
+  .m-v2 .m-bar:has(.m-choices) {
+    padding-inline: 0;
+  }
+  .m-v2 .m-bar .moves.mj-many {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    max-width: 93%;
+  }
+  .m-v2 .m-bar .moves.mj-many > button:last-child {
+    grid-column: span 3;
+  }
+}

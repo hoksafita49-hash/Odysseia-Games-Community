@@ -1,0 +1,10 @@
+{
+  "origin": "https://games.example.invalid",
+  "sourceUrl": "https://code.example.invalid/your-org/your-fork/tree/{revision}",
+  "applicationId": "",
+  "guildId": "",
+  "developerId": "",
+  "playerRoleIds": [],
+  "managerRoleIds": [],
+  "port": 8080
+}

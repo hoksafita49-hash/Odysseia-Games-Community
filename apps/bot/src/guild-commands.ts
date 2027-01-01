@@ -1,0 +1,184 @@
+import { isId } from "./config.js";
+import { BotConfigurationError, type Rest, record } from "./discord-rest.js";
+import type { Intent } from "./live-types.js";
+
+const definitions = [
+  {
+    name: "游戏",
+    description: "打开游戏大厅或使用免费私人房间",
+    actions: [
+      ["面板", "打开游戏大厅", "panel"],
+      ["创建", "选择游戏并创建免费私人房间", "create"],
+      ["加入", "查看可接受的邀请", "join"],
+      ["邀请", "选择要邀请的好友", "invite"],
+      ["我的房间", "查看或返回自己的房间", "mine"],
+      ["帮助", "查看游戏指南", "help"],
+    ],
+  },
+  {
+    name: "游戏管理",
+    description: "管理本服游戏面板",
+    actions: [
+      ["面板", "查看本服管理面板", "admin"],
+      ["发布面板", "在当前位置发布或刷新游戏面板", "publish"],
+    ],
+  },
+] as const;
+
+type Option = {
+  type: number;
+  name: string;
+  description: string;
+  required?: boolean;
+  options?: readonly Option[];
+};
+
+function areaGroup(): Option {
+  const action = (name: string, description: string): Option => ({
+    type: 1,
+    name,
+    description,
+    options: [
+      {
+        type: 3,
+        name: "id",
+        description: "本服文字频道、论坛、帖子或子区的 Discord ID",
+        required: true,
+      },
+    ],
+  });
+  return {
+    type: 2,
+    name: "区域",
+    description: "管理本服允许使用游戏的区域",
+    options: [
+      action("授权", "允许在指定区域使用游戏"),
+      action("移除", "移除指定区域的本级记录，按上级规则判断"),
+      action("排除", "禁止在指定区域使用游戏，优先于授权"),
+      action("查询", "查看指定区域的记录及实际生效状态"),
+      { type: 1, name: "列表", description: "查看本服已授权或排除的区域" },
+    ],
+  };
+}
+
+// 允许 Discord 回传的空默认字段。额外参数、选项约束或陌生嵌套均不属于已知版本。
+function sameOptions(value: unknown, expected: readonly Option[]): boolean {
+  if (value === undefined) return expected.length === 0;
+  if (!Array.isArray(value) || value.length !== expected.length) return false;
+  return expected.every((want, index) => {
+    const item: unknown = value[index];
+    if (
+      !record(item) ||
+      item.type !== want.type ||
+      item.name !== want.name ||
+      item.description !== want.description ||
+      (item.required === undefined ? false : item.required) !== (want.required ?? false)
+    )
+      return false;
+    for (const [key, v] of Object.entries(item)) {
+      if (["type", "name", "description", "required", "options"].includes(key)) continue;
+      if ((key === "name_localizations" || key === "description_localizations") && v === null)
+        continue;
+      if (key === "autocomplete" && v === false) continue;
+      if (key === "choices" && Array.isArray(v) && !v.length) continue;
+      return false;
+    }
+    return sameOptions(item.options, want.options ?? []);
+  });
+}
+
+export function slash(
+  data: Record<string, unknown>,
+  ids: ReadonlyMap<string, string>,
+): Intent | undefined {
+  if (
+    !isId(data.id) ||
+    data.type !== 1 ||
+    !Array.isArray(data.options) ||
+    data.options.length !== 1
+  )
+    return;
+  const sub: unknown = data.options[0];
+  if (
+    !record(sub) ||
+    sub.type !== 1 ||
+    sub.value !== undefined ||
+    (sub.options !== undefined && (!Array.isArray(sub.options) || sub.options.length))
+  )
+    return;
+  const parent = definitions.find((d) => d.name === data.name && ids.get(d.name) === data.id);
+  const action = parent?.actions.find(([name]) => name === sub.name);
+  return action ? { op: action[2] } : undefined;
+}
+
+// 启动只核对。显式注册时先核完两个父指令，再逐名新增或修订，永不批量替换。
+export async function guildCommands(rest: Rest, app: string, guild: string, register: boolean) {
+  if (!isId(app) || !isId(guild)) throw new BotConfigurationError("指令操作必须指定应用和服务器。");
+  const path = `/applications/${app}/guilds/${guild}/commands`;
+  const all = await rest("GET", path);
+  const conflict = () =>
+    new BotConfigurationError("本服游戏指令不完整或命名冲突，请核对后单独注册。");
+  if (
+    !Array.isArray(all) ||
+    !all.every(record) ||
+    all.some((item) => typeof item.name !== "string" || !Number.isInteger(item.type))
+  )
+    throw conflict();
+  function owned(item: unknown, name: string) {
+    return record(item) &&
+      item.type === 1 &&
+      item.application_id === app &&
+      item.guild_id === guild &&
+      item.name === name &&
+      isId(item.id)
+      ? item.id
+      : undefined;
+  }
+  const plan = definitions.map(({ name, description, actions }) => {
+    const original = actions.map(([sub, text]) => ({ type: 1, name: sub, description: text }));
+    const admin = name === "游戏管理";
+    const options = admin ? [...original, areaGroup()] : original;
+    const matches = all.filter((item) => item.name === name);
+    const current = matches[0];
+    const id = owned(current, name);
+    const upgrade = admin && !!current && sameOptions(current.options, original);
+    if (
+      current &&
+      (matches.length !== 1 ||
+        !id ||
+        all.some((c) => c !== current && c.id === id) ||
+        typeof current.description !== "string" ||
+        (admin && current.description !== description) ||
+        (!upgrade && !sameOptions(current.options, options)))
+    )
+      throw conflict();
+    const changed = !current || upgrade || current.description !== description;
+    if (changed && !register) throw conflict();
+    return { name, description, options, id, changed, upgrade };
+  });
+  const ids = new Map<string, string>();
+  for (const { name, description, options, id, changed, upgrade } of plan) {
+    let actual = id;
+    if (changed) {
+      const response = id
+        ? await rest("PATCH", `${path}/${id}`, upgrade ? { options } : { description })
+        : await rest("POST", path, { type: 1, name, description, options });
+      actual = owned(response, name);
+      if (
+        (id && actual !== id) ||
+        !record(response) ||
+        response.description !== description ||
+        !sameOptions(response.options, options)
+      )
+        throw conflict();
+    }
+    if (!actual) throw conflict();
+    ids.set(name, actual);
+  }
+  if (plan.some((item) => item.upgrade)) {
+    // 原指令增补后重新读取全服清单。只核对，不自动补写或改绑。
+    const verified = await guildCommands(rest, app, guild, false);
+    for (const [name, id] of ids) if (verified.get(name) !== id) throw conflict();
+  }
+  return ids;
+}

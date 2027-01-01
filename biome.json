@@ -1,0 +1,87 @@
+{
+  "html": {
+    "experimentalFullSupportEnabled": true
+  },
+  "files": {
+    "includes": [
+      "*.json",
+      "*.ts",
+      "*.mjs",
+      "deploy/selfhost/**/*.mjs",
+      "{games,apps,packages,scripts,tests}/**/*.{ts,mts,cts,tsx,js,mjs,cjs,json,vue,css}",
+      "!!**/node_modules",
+      "!!**/dist",
+      "!!**/test-results",
+      "!!**/playwright-report"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["../../**"],
+                "message": "禁止跨出本包，请改用工作区公开入口"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "packages/core/src/**/*.{ts,tsx,js,vue}",
+        "apps/web/src/**/*.{ts,tsx,js,vue}",
+        "packages/ui/src/**/*.{ts,tsx,js,vue}",
+        "apps/bot/src/**/*.{ts,tsx,js,vue}",
+        "games/*/src/**/*.ts",
+        "packages/game-sdk/src/**/*.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@odysseia/database": "公共协议与调用端不得依赖服务端内部模块",
+                  "@odysseia/server": "公共协议与调用端不得依赖服务端内部模块",
+                  "@odysseia/auth": "公共协议与调用端不得依赖服务端内部模块",
+                  "@odysseia/core/server": "公共协议与调用端不得依赖服务端内部模块",
+                  "pg": "公共协议与调用端不得依赖服务端内部模块",
+                  "@redis/client": "公共协议与调用端不得依赖服务端内部模块"
+                },
+                "patterns": [
+                  {
+                    "group": ["../../**"],
+                    "message": "禁止跨出本包，请改用工作区公开入口"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  }
+}

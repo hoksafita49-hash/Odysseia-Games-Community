@@ -1,0 +1,579 @@
+/* 四川专属层只在桌面网格内运动，公共风向盘、操作区和所有点击仍归麻将桌。 */
+.m-v2.m-sichuan .sc-flow {
+  position: absolute;
+  /* 绝对定位须明确结束网格线，否则底边会延伸到第二行的操作栏与手牌。 */
+  grid-area: 1 / 1 / 2 / 2;
+  inset: 0;
+  z-index: 4;
+  max-width: 2048px;
+  margin-inline: auto;
+  pointer-events: none;
+  container-type: size;
+  overflow: clip;
+}
+
+/* 提示按内容占一行，和牌河、倒计时、手牌各自分开。没有提示时保留原两行。 */
+.m-v2.m-sichuan > .sc-guide {
+  grid-area: 2 / 1;
+  justify-self: center;
+  padding: 2px 1.6em;
+  pointer-events: none;
+  color: #ffe6a5;
+  background: linear-gradient(90deg, transparent, #032e29ed 15% 85%, transparent);
+  font-size: clamp(12px, 1.3cqw, 19px);
+  line-height: 1.3;
+  font-weight: 700;
+}
+.m-v2.m-sichuan > .sc-guide ~ .m-area {
+  grid-row: 3;
+}
+
+/* 与共用 .m-river 的记牌器避让区一致。 */
+.m-sichuan:has(.v-counter) .sc-flow {
+  right: 305px;
+  max-width: none;
+}
+
+@container mj (max-width: 750px) {
+  .m-sichuan:has(.v-counter) .sc-flow {
+    right: 0;
+    top: 195px;
+  }
+}
+
+/* 三枚圆钮仍是原生动作按钮。横坐标用同一组长度，让内层计数与外层按钮对齐。 */
+.m-table.m-v2.m-sichuan {
+  --sc-token: clamp(44px, min(9.2vw, 14dvh), 100px);
+  --sc-gap: clamp(58px, min(12vw, 18.5dvh), 132px);
+  --sc-center: 71%;
+  --sc-serif: "STKaiti", "KaiTi", "Kaiti SC", "Songti SC", "SimSun", serif;
+  --sc-gilt: linear-gradient(180deg, #fffde3 5%, #ffe6a1 38%, #edac41 68%, #fff1b3 94%);
+}
+
+.m-table.m-v2.m-sichuan:is([data-stage="exchange"], [data-stage="declare"]) {
+  & .mj-pos-0 .mj-wall,
+  & .mj-dial > b,
+  & .mj-legend,
+  & .mj-remain {
+    display: none;
+  }
+  & .m-river .m-tray {
+    inset: 33% auto auto calc(50% + min(17.8cqw, 57cqh));
+    width: auto;
+    height: auto;
+    transform: translate(-50%, -50%);
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  & .mj-dial {
+    display: grid;
+    place-items: center;
+    width: clamp(35px, min(7cqw, 21cqh), 70px);
+    height: auto;
+    aspect-ratio: 1;
+    border: 3px double #e8bd68;
+    border-radius: 50%;
+    background: radial-gradient(#0e4136, #061f1a);
+    box-shadow:
+      inset 0 0 0 2px #3f2a11,
+      0 2px 4px #00110f9c;
+  }
+  & .mj-dial::after,
+  & .mj-dial::before {
+    display: none;
+  }
+  & .mj-dial time {
+    position: static;
+    transform: none;
+    font:
+      800 clamp(14px, min(3cqw, 10cqh), 30px) / 1 Georgia,
+      serif;
+    color: #ffe294;
+    text-shadow: 0 1px 2px #130e04;
+  }
+  & .mj-dial small {
+    font-size: 0;
+  }
+}
+
+.m-sichuan .sc-title,
+.m-sichuan .sc-slots,
+.m-sichuan .sc-counts,
+.m-sichuan .sc-choice,
+.m-sichuan .sc-note {
+  position: absolute;
+  left: 50%;
+  top: var(--sc-center);
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  color: #ffe2a0;
+}
+
+.m-sichuan .sc-title {
+  top: 33%;
+  font: 900 clamp(20px, min(5cqw, 16cqh), 64px) / 1.18 var(--sc-serif);
+  gap: 0.3em;
+  letter-spacing: 0.07em;
+  filter: drop-shadow(0 1px #754008) drop-shadow(0 2px 2px #00130f);
+}
+.m-sichuan .sc-title strong {
+  order: 1;
+  padding-inline-start: 0.07em;
+  background: var(--sc-gilt);
+  background-clip: text;
+  color: transparent;
+}
+.m-sichuan .sc-scroll {
+  width: 1.12em;
+  height: auto;
+  color: #eec36f;
+}
+.m-sichuan .sc-scroll:nth-child(2) {
+  order: 2;
+  transform: scaleX(-1);
+}
+.m-sichuan .sc-note,
+.m-sichuan .sc-counts li {
+  background: linear-gradient(90deg, #042b22a8, #023228, #042b22a8);
+  border: 1px solid #c8a654ab;
+  color: #ffebae;
+  border-radius: 50px;
+  text-align: center;
+  padding: 0.08em 0.65em;
+  font-size: clamp(12px, min(2.25cqw, 5.7cqh), 18px);
+  font-weight: 700;
+  line-height: 1.18;
+  text-shadow: 0 1px 2px #031813;
+}
+.m-sichuan .sc-note {
+  top: 48%;
+}
+.m-sichuan .sc-slots {
+  width: min(45cqw, 134cqh);
+  height: 46%;
+  gap: min(1.2cqw, 3.25cqh);
+}
+.m-sichuan .sc-filigree {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  color: #f2c2699e;
+}
+.m-sichuan .sc-slots i.mj-back {
+  width: auto;
+  height: min(55%, 12cqw);
+  aspect-ratio: 0.74;
+  font-size: min(2.2cqw, 5.5cqh);
+  border: 1px solid #83ceb0;
+  background:
+    linear-gradient(148deg, #acffe34d, transparent 45%),
+    linear-gradient(145deg, #0b8b6b, #00634f 70%, #0c9075);
+  box-shadow:
+    inset 1px 2px 3px #f2fff385,
+    inset 0 -3px 3px #014b3a,
+    0 0.26em #1e6141,
+    0 0.53em #fff2ce,
+    0 0.64em #a89460,
+    0 0.84em 0.55em #00180dd9;
+}
+.m-sichuan .sc-slots i.mj-back::before {
+  content: "";
+  position: absolute;
+  inset: 32% 27%;
+  transform: rotate(45deg);
+  border: 3px double #e9ffe54a;
+  border-radius: 30% 0;
+}
+.m-sichuan .sc-slots i.filled {
+  border-color: #fff9b1;
+  outline: 2px solid #efb739;
+  filter: drop-shadow(0 0 5px #ffbe37);
+}
+.m-sichuan .sc-slots i.filled::before {
+  border-color: #ffe69e;
+  background: #f9ce584d;
+}
+.m-sichuan .sc-choice {
+  color: #ffe39e;
+  padding: 0.2em 0.65em;
+  font: 800 clamp(22px, 10cqh, 42px) / 1.3 var(--sc-serif);
+  text-shadow: 0 2px #68330f;
+  background: linear-gradient(115deg, #08251f, #0a503e, #081c18);
+  border: 3px double #f6c476;
+  border-radius: 1.4em;
+}
+.m-sichuan .sc-counts {
+  top: calc(var(--sc-center) + var(--sc-token) / 2 + 5px);
+  transform: translateX(-50%);
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  grid-template-columns: repeat(3, var(--sc-gap));
+  justify-items: center;
+}
+.m-sichuan:not(:has(.m-bar .moves [data-suit])) .sc-counts {
+  display: none;
+}
+.m-sichuan .sc-counts li {
+  min-width: 3.4em;
+  padding-inline: 0.32em;
+}
+.m-sichuan .sc-flight {
+  --sc-turn: 0deg;
+  --sc-time: 440ms;
+  position: absolute;
+  left: 50%;
+  top: 51%;
+  width: min(70cqw, 104cqh);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) scaleY(0.75);
+  animation: sc-arrival var(--sc-time) both;
+}
+
+/* 相对席序为近、右、远、左。仅在收到方向后播放。 */
+.m-sichuan .sc-flight[data-route="1"] {
+  --sc-turn: -90deg;
+}
+.m-sichuan .sc-flight[data-route="2"] {
+  --sc-turn: 180deg;
+}
+.m-sichuan .sc-flight[data-route="3"] {
+  --sc-turn: 90deg;
+}
+
+.m-sichuan .sc-origin,
+.m-sichuan .sc-orbit,
+.m-sichuan .sc-slide {
+  position: absolute;
+  inset: 0;
+}
+.m-sichuan .sc-origin:nth-child(2) {
+  transform: rotate(-90deg);
+}
+.m-sichuan .sc-origin:nth-child(3) {
+  transform: rotate(180deg);
+}
+.m-sichuan .sc-origin:nth-child(4) {
+  transform: rotate(90deg);
+}
+.m-sichuan .sc-orbit {
+  animation: sc-route var(--sc-time) ease-in-out both;
+}
+.m-sichuan .sc-slide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  animation: sc-glide var(--sc-time) ease-in-out both;
+}
+
+.m-sichuan .sc-slide .sc-back {
+  width: 5.6%;
+  height: 8%;
+  font-size: min(2.1cqw, 3.4cqh);
+  border-radius: 14% / 10%;
+  filter: drop-shadow(0 3px 2px #002d29a6);
+}
+@keyframes sc-arrival {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  84% {
+    opacity: 1;
+  }
+}
+@keyframes sc-route {
+  0%,
+  26% {
+    transform: rotate(0);
+  }
+  74%,
+  100% {
+    transform: rotate(var(--sc-turn));
+  }
+}
+@keyframes sc-glide {
+  0%,
+  100% {
+    transform: translateY(45%);
+  }
+  34%,
+  66% {
+    transform: translateY(27%);
+  }
+}
+
+/* 原动作栏保持在手牌上方。仅将三门选择放入与 .sc-flow 相同的第一格。 */
+.m-v2.m-sichuan[data-stage="declare"] :is(.m-area, .m-bar, .m-bar .moves) {
+  position: static;
+  transform: none;
+  contain: none;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit] {
+  --sc-x: 0px;
+  --sc-high: #ff6552;
+  --sc-mid: #b51b10;
+  --sc-low: #640c08;
+  position: absolute;
+  grid-area: 1 / 1 / 2 / 2;
+  inset: var(--sc-center) auto auto calc(50% + var(--sc-x));
+  translate: -50% -50%;
+  z-index: 6;
+  box-sizing: border-box;
+  display: block;
+  margin: 0;
+  width: var(--sc-token);
+  min-width: var(--sc-token);
+  height: var(--sc-token);
+  min-height: var(--sc-token);
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 58% 19% at 38% 6%, #fffcdf91, transparent) padding-box,
+    radial-gradient(circle at 44% 0, var(--sc-high), var(--sc-mid) 48%, var(--sc-low) 90%)
+    padding-box,
+    linear-gradient(139deg, #fff8b6, #b7741c 27%, #ffec97 53%, #ae600c 78%, #fff2af) border-box;
+  box-shadow:
+    inset 0 1px 2px #fff0c580,
+    inset 0 -3px 4px #23090466,
+    0 2px #743609,
+    0 4px 5px #001712bf;
+  color: #ffedb0;
+  font: 900 calc(var(--sc-token) * 0.49) / 1 var(--sc-serif);
+  text-shadow:
+    0 2px 1px #351807,
+    0 0 5px #321a0a;
+  white-space: nowrap;
+  transition: box-shadow 140ms ease;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit="0"] {
+  --sc-x: calc(-1 * var(--sc-gap));
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit="1"] {
+  --sc-high: #459fdf;
+  --sc-mid: #125790;
+  --sc-low: #061f48;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit="2"] {
+  --sc-x: var(--sc-gap);
+  --sc-high: #33c38c;
+  --sc-mid: #08704b;
+  --sc-low: #013722;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit]::first-letter {
+  font-size: 0.45em;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit]::before {
+  content: "";
+  position: absolute;
+  inset: 71% 12% 4%;
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  background:
+    repeating-radial-gradient(
+      circle at 50% 106%,
+      transparent 0 2px,
+      #ffe08070 2.5px 3px,
+      transparent 3.5px 5px
+    )
+    50% 0 / 33% 100%;
+  pointer-events: none;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit][aria-pressed="true"] {
+  border-color: #fff8b1;
+  outline: 2px solid #ffbf36;
+  box-shadow:
+    inset 0 0 6px #ffed96,
+    0 0 8px 2px #ffc635,
+    0 0 20px #eda41c;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit][aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  right: -4%;
+  bottom: 0;
+  width: 32%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid #ffed96;
+  background:
+    linear-gradient(45deg, transparent 38%, #ffdd72 39% 62%, transparent 63%) 23% 63% / 32% 32%
+    no-repeat,
+    linear-gradient(-45deg, transparent 41%, #ffdd72 42% 58%, transparent 59%) 78% 49% / 55% 55%
+    no-repeat,
+    #734110;
+  box-shadow: 0 1px 3px #210f00;
+}
+.m-v2.m-sichuan .m-bar .moves button[data-suit]:focus-visible {
+  outline: 3px double #fff;
+  outline-offset: 4px;
+}
+
+/* 选中靠固定金边和原手牌抬升辨认，不更换实体或牌位。 */
+.m-v2.m-sichuan .m-hand button[aria-pressed="true"] {
+  outline: 2px solid #ffea83;
+  outline-offset: 0;
+  box-shadow:
+    0 0 0 3px #efa627,
+    0 0 11px 3px #ffbd32,
+    0 5px 6px #0720129e;
+}
+.m-v2.m-sichuan .m-hand button[aria-pressed="true"]:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.m-v2.m-sichuan .mj-profile > small[data-missing] {
+  --sc-badge: #95271b;
+  padding: 1px 0.52em;
+  border: 1px solid #d9b45d;
+  border-radius: 99px;
+  color: #ffefbf;
+  background: linear-gradient(#ffffff20, transparent 46%, #0004), var(--sc-badge);
+  font-weight: 700;
+  text-shadow: 0 1px 1px #170900;
+  box-shadow: 0 1px 2px #001c16;
+}
+.m-v2.m-sichuan .mj-profile > small[data-missing="1"] {
+  --sc-badge: #164b83;
+}
+.m-v2.m-sichuan .mj-profile > small[data-missing="2"] {
+  --sc-badge: #11644a;
+}
+.m-v2.m-sichuan .mj-profile > small.mj-finished {
+  --sc-badge: #442a08;
+  color: #ffe895;
+  border: 1px solid #ffdd76;
+  box-shadow:
+    inset 0 0 0 1px #8c5c11,
+    0 0 6px #e9ad3f6b;
+}
+.m-sichuan .sc-note.sc-win {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  animation: sc-arrival 420ms both;
+}
+.m-sichuan:has(.sc-flow[data-win~="0"]) .side-0 .mj-profile > small,
+.m-sichuan:has(.sc-flow[data-win~="1"]) .side-1 .mj-profile > small,
+.m-sichuan:has(.sc-flow[data-win~="2"]) .side-2 .mj-profile > small,
+.m-sichuan:has(.sc-flow[data-win~="3"]) .side-3 .mj-profile > small {
+  animation: sc-honour 420ms ease-out;
+}
+@keyframes sc-honour {
+  0% {
+    transform: scale(0.96);
+  }
+  40% {
+    transform: scale(1.06);
+    box-shadow: 0 0 14px 3px #fbc643;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 花边只画在原按钮内侧，禁用、按下和焦点仍由共享控件管理。 */
+.m-sichuan:is([data-stage="exchange"], [data-stage="declare"])
+  .m-bar
+  .moves
+  button:not([data-suit]) {
+  min-height: 44px;
+  border: 1px solid #ffe3a2;
+  border-radius: 100px;
+  padding-inline: clamp(15px, 2.7vw, 40px);
+  font: 800 clamp(16px, min(2.7vw, 5.4dvh), 28px) / 1.15 var(--sc-serif);
+  background: linear-gradient(#b5fadd, #178d72 20%, #005842 56%, #009478 88%, #95f7c3);
+  color: #fff0bc;
+  text-shadow: 0 2px 2px #002721;
+  box-shadow:
+    inset 0 0 0 2px #075147,
+    0 2px #7b430e,
+    0 4px 6px #00120991;
+}
+.m-sichuan:is([data-stage="exchange"], [data-stage="declare"]) .m-bar .moves button:last-child {
+  background:
+    radial-gradient(
+      circle at left bottom,
+      transparent 12px,
+      #9c4e0e6b 13px,
+      transparent 14px 17px,
+      #9c4e0e6b 18px,
+      transparent 19px
+    ),
+    radial-gradient(
+      circle at right bottom,
+      transparent 12px,
+      #9c4e0e6b 13px,
+      transparent 14px 17px,
+      #9c4e0e6b 18px,
+      transparent 19px
+    ),
+    linear-gradient(#fff8c0, #ffdf8f 21%, #ffb446 62%, #e58a22 87%, #ffda6c);
+  color: #602504;
+  border-color: #ffedab;
+  box-shadow:
+    inset 0 0 0 2px #be6f1e,
+    0 2px #863710,
+    0 4px 6px #00120991;
+  text-shadow: 0 1px 1px #fff09a;
+}
+
+@container mj (max-width: 599px) {
+  .m-table.m-v2.m-sichuan:is([data-stage="exchange"], [data-stage="declare"]) .m-river .m-tray {
+    left: 73%;
+  }
+  .m-sichuan .sc-slots {
+    width: 58cqw;
+    height: min(35%, 32cqw);
+  }
+  .m-sichuan .sc-slots i.mj-back {
+    height: min(55%, 15cqw);
+  }
+}
+@container mj (max-height: 300px) and (min-width: 540px) {
+  .m-sichuan .sc-title {
+    top: 30%;
+  }
+  .m-sichuan .sc-note:not(.sc-win) {
+    top: 45%;
+  }
+  .m-sichuan .sc-counts {
+    top: calc(var(--sc-center) + var(--sc-token) / 2 + 2px);
+  }
+}
+@container (max-height: 146px) {
+  .m-sichuan .sc-note:not(.sc-win) {
+    top: 45%;
+    left: 29%;
+  }
+  .m-sichuan .sc-counts {
+    display: none;
+  }
+}
+.m-sichuan:has(> .v-tools[data-reduced="true"]) :is(.sc-flight, .sc-win) {
+  display: none;
+}
+.m-v2.m-sichuan:has(> .v-tools[data-reduced="true"]) .m-bar .moves button[data-suit] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .m-sichuan :is(.sc-flight, .sc-win) {
+    display: none;
+  }
+  .m-v2.m-sichuan .m-bar .moves button[data-suit] {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .m-sichuan .sc-title strong {
+    color: CanvasText;
+  }
+}

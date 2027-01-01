@@ -1,0 +1,10 @@
+[Unit]
+Description=Odysseia production 007 daily verified backup
+
+[Timer]
+OnCalendar=*-*-* 21:37:00 UTC
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+{
+  "name": "@odysseia/core",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./dist/index.js",
+    "./deployment": "./dist/deployment.js",
+    "./server": "./dist/server.js",
+    "./room": "./dist/room.js",
+    "./room-social": "./dist/room-social.js",
+    "./web-lobby": "./dist/web-lobby.js"
+  },
+  "dependencies": {}
+}

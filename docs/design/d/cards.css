@@ -1,0 +1,154 @@
+/* 牌桌以自身尺寸排版，工具栏和重连提示由外层提供。 */
+.ct-table {
+  width:100%;height:100%;container:card / size;overflow:hidden;
+  color:#fff9e8;font:500 16px/1.4 "Microsoft YaHei",sans-serif;
+  background:radial-gradient(ellipse at 50% 42%,#27836b,#125843 60%,#07352d);
+  user-select:none;-webkit-user-select:none
+}
+.ct-field {
+  --w:min(17cqh,15cqw,158px);--gold:#ffdc90;
+  position:relative;isolation:isolate;text-align:center;
+  height:100%;display:grid;grid-template-rows:8% 13% 30% 9% 28% 12%;
+  align-items:center;justify-items:center
+}
+.ct-field::before,.ct-field::after {
+  content:"";position:absolute;inset:5% 7% 12%;border-radius:50%;
+  border:1px solid #f7dc943d;outline:1px dashed #ffe69733;outline-offset:-8px;
+  z-index:-1;pointer-events:none
+}
+.ct-field::after {
+  inset:0;border:none;border-radius:0;opacity:.12;
+  background:repeating-linear-gradient(40deg,#ffffff26 0 1px,transparent 1px 3px),
+    repeating-linear-gradient(-40deg,#00181060 0 1px,transparent 1px 4px)
+}
+.ct-table button {border:none;padding:0;background:none;color:inherit;touch-action:manipulation}
+.ct-table button:disabled{cursor:default}
+.ct-table button:focus-visible{outline:3px solid #fff;outline-offset:4px;z-index:3}
+.ct-info,.ct-seat,.ct-actions,.ct-turn,.ct-rivals,.ct-hand,.ct-floor {
+  display:flex;align-items:center;justify-content:center;gap:14px
+}
+.ct-info {font-size:clamp(12px,2cqh,17px);color:#e3efe4}
+.ct-info b,.ct-info em {color:var(--gold);font-style:normal;font-weight:bold}
+.ct-info span {border-left:1px solid #fff5;padding-left:14px}
+.ct-rivals {width:100%;justify-content:space-around}
+.ct-seat {font-size:clamp(12px,2.1cqh,19px);gap:11px;text-align:left}
+.ct-seat b,.ct-seat small {display:block;white-space:nowrap}
+.ct-seat small {font-size:.85em;color:#e5efe8}
+.ct-seat small span {color:#ffad91;letter-spacing:2px}
+.ct-seat .avatar {width:clamp(34px,7cqh,68px);height:clamp(34px,7cqh,68px);border-radius:50%;box-shadow:0 0 0 2px #e4ebe565}
+.ct-active .avatar {outline:3px solid var(--gold);outline-offset:3px}
+.ct-active b {color:var(--gold)}
+.ct-out {filter:grayscale(1);opacity:.8}
+.ct-g0 .ct-s1,.ct-g0 .ct-s3 {position:absolute;top:34%}
+.ct-g0 .ct-s1 {left:12%}
+.ct-g0 .ct-s3 {right:12%}
+.ct-center {display:grid;justify-items:center;gap:1.4cqh}
+.ct-title {font:bold clamp(16px,3.3cqh,34px)/1.25 "Noto Serif SC","SimSun",serif;letter-spacing:.04em;text-shadow:0 2px 5px #00281d77}
+.ct-turn {font-size:clamp(13px,2cqh,18px);color:#faf2cc;gap:10px}
+.ct-turn time {width:2.15em;line-height:2em;border-radius:50%;border:2px solid #f8d692;color:#ffde96;font-weight:700;background:#123e35;font-variant-numeric:tabular-nums}
+.ct-bottom {width:100%;display:flex;justify-content:center;align-items:center;position:relative}
+.ct-s0 {position:absolute;left:5%}
+.ct-hand {gap:min(2cqw,24px);touch-action:none}
+.ct-hand button {position:relative;width:var(--w);height:calc(var(--w)*1.4);touch-action:none;transition:translate .14s}
+.ct-paper,.ct-poker,.ct-back {
+  background:linear-gradient(142deg,#fffef9,#f7f0de);color:#143931;
+  border:1px solid #dfd7c0;border-radius:7% / 5%;box-shadow:0 2px 0 #c9bb9b,0 5px 12px #001f1e55;
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  width:100%;height:100%;position:relative;gap:4%
+}
+.ct-paper:before,.ct-back:before {content:"";position:absolute;inset:4% 6%;border-radius:6px;border:1px solid #baa171}
+.ct-paper svg {width:72%}
+.ct-paper strong {font:bold calc(var(--w)*.175)/1.25 "SimSun",serif;letter-spacing:.05em}
+.ct-paper small {font-size:calc(var(--w)*.105);font-weight:700}
+.ct-hand button[aria-pressed=true] {translate:0 -1.8cqh}
+.ct-hand button[aria-pressed=true]>* {box-shadow:inset 0 0 0 3px #e6a73c,0 0 0 2px #ffe6a0,0 7px 12px #001f1e77;background:#fff3c5}
+.ct-hand button[aria-pressed=true]::after {content:"✓";background:#ffda83;border-radius:50%;position:absolute;top:-7px;right:-6px;width:22px;line-height:22px;font-weight:800;color:#173f32}
+.ct-show {--w:13cqh;width:var(--w);height:18cqh;rotate:-4deg}
+.ct-back {background:repeating-linear-gradient(45deg,#fff1 0 2px,transparent 2px 8px),repeating-linear-gradient(-45deg,#fff1 0 2px,transparent 2px 8px),#213c54;color:#ffd58c;border:3px solid #ffefce}
+.ct-back i {font:normal 5cqh Georgia}
+.ct-flip {animation:ct-flip .36s ease}
+@keyframes ct-flip {from{transform:rotateY(90deg)}}
+.ct-actions {gap:clamp(8px,2cqw,25px)}
+.ct-actions button {border:1px solid #fce3a590;color:#fffbe9;background:#174b40;border-radius:100px;min-width:min(40cqw,184px);height:clamp(44px,7.5cqh,60px);padding:0 14px;font-weight:bold;font-size:clamp(14px,2.2cqh,20px);box-shadow:0 3px 0 #092d2666}
+.ct-actions button:last-child {background:linear-gradient(#ffe9b3,#ffd07d);color:#233a2d;box-shadow:0 3px 0 #b7843f}
+.ct-actions button:disabled {opacity:.72;box-shadow:none}
+.ct-response {gap:min(2cqw,16px)}
+.ct-response button {min-width:min(29cqw,165px);padding:0 min(1.5cqw,12px);font-size:clamp(13px,min(4.2cqw,2.2cqh),19px)}
+.ct-response button[aria-pressed=true] {border-color:#ffde96;box-shadow:inset 0 0 0 2px #ffde96;background:#246958}
+.ct-response button[aria-pressed=true]::before {content:"✓ "}
+.ct-response button[aria-pressed=true]:disabled {opacity:1;box-shadow:inset 0 0 0 2px #ffde96}
+@media (hover:hover) {
+  .ct-actions button:enabled:hover,.ct-hand button:enabled:hover {filter:brightness(1.06)}
+}
+.ct-heat {background:#123b33;border:2px solid #d0b77c;border-radius:20px;padding:2cqh 3cqh;box-shadow:inset 0 0 0 5px #214d41,0 4px 12px #0d3e31}
+.ct-heat i {display:inline-block;width:4.5cqh;height:2cqh;background:#577268;transform:skewX(-12deg);margin:0 2px}
+.ct-heat i:last-child {outline:2px solid #ec8f74}
+.ct-heat .ct-lit {background:#ffbe60}
+.ct-heat .ct-lit:last-child {background:#ff684c}
+.ct-heat strong {display:block;font-size:4cqh;color:#ffd68a}
+.ct-heat small {font-size:clamp(12px,1.8cqh,17px)}
+.ct-g2 .ct-hand {width:72%;gap:0}
+.ct-g2 .ct-hand button {width:min(12cqh,9cqw);height:min(18cqh,14cqw);flex:none}
+.ct-g2 .ct-hand button:not(:first-child) {margin-left:min(10px,calc((72cqw - min(12cqh,9cqw))/max(1,var(--n) - 1) - min(12cqh,9cqw)))}
+.ct-g2 .ct-hand button[aria-pressed=true]::after {display:none}
+.ct-poker {box-shadow:0 1px 0 #aca491,-2px 2px 5px #152e2930;font:bold min(3.4cqh,2.5cqw)/1 Georgia,serif;color:#202d30}
+.ct-poker strong {position:absolute;left:5%;top:5%;text-align:center}
+.ct-poker i {display:block;font:inherit}
+.ct-poker b {position:absolute;bottom:8%;right:10%;font-size:1.4em}
+.ct-hand button:not(:last-child) .ct-poker b {visibility:hidden}
+.ct-red {color:#be392c}
+.ct-floor {gap:4px}
+.ct-floor>* {width:min(11cqh,13cqw);height:min(16cqh,19cqw)}
+.ct-floor .ct-poker {font-size:min(3cqh,4cqw)}
+.ct-floor:has(>:nth-child(5))>*:not(:first-child){margin-left:max(-6cqh,-8cqw)}
+.ct-g2 .ct-s0 {left:2%}
+@container card (width >= 780px) and (width < 1280px) {
+  .ct-g2 .ct-s0 {flex-direction:column;text-align:center}
+  .ct-g1 .ct-s0 {left:2%;flex-direction:column;text-align:center}
+}
+@container card (width < 780px) and (height > 440px) {
+  .ct-field {--w:min(16cqh,28cqw);grid-template-rows:7% 16% 25% 8% 31% 13%}
+  .ct-field::before {inset:11% -14% 12%}
+  .ct-info {font-size:clamp(11px,3.25cqw,15px);gap:7px}
+  .ct-info span {padding-left:7px}
+  .ct-g0 .ct-s1,.ct-g0 .ct-s3 {position:static}
+  .ct-seat {flex-direction:column;text-align:center;gap:5px;font-size:clamp(12px,3.5cqw,16px)}
+  .ct-seat .avatar {width:min(7cqh,12cqw);height:min(7cqh,12cqw)}
+  .ct-s0 {position:static;flex-direction:row;gap:8px}
+  .ct-s0 div {display:flex;gap:8px;align-items:center}
+  .ct-s0 .avatar {width:3cqh;height:3cqh;outline:none}
+  .ct-bottom {flex-direction:column;gap:2.5cqh}
+  .ct-show {--w:11cqh;height:15.4cqh}
+  .ct-turn {font-size:clamp(12px,3.55cqw,16px)}
+  .ct-title {font-size:clamp(16px,5.1cqw,22px)}
+  .ct-g0 .ct-hand {gap:5cqw}
+  .ct-g2 .ct-hand {width:94%;flex-wrap:wrap;row-gap:1.6cqh}
+  .ct-g2 .ct-hand button {width:min(14cqw,8cqh);height:min(20cqw,11cqh)}
+  .ct-g2 .ct-hand button:not(:first-child) {margin-left:calc((93cqw - min(14cqw,8cqh))/9 - min(14cqw,8cqh))}
+  .ct-g2 .ct-hand button:nth-child(11) {margin-left:0}
+  .ct-g2 .ct-poker {font-size:clamp(14px,2.8cqh,20px)}
+  .ct-hand button[aria-pressed=true] {translate:0 -1.2cqh}
+  .ct-poker b {font-size:1.2em}
+}
+@container card (height <= 440px) {
+  .ct-field {--w:18cqh;grid-template-rows:10% 8% 26% 11% 29% 16%}
+  .ct-s0 {left:2%;flex-direction:column;font-size:12px;gap:3px}
+  .ct-s1,.ct-s2,.ct-s3 {position:absolute;left:3%;top:16%;font-size:12px}
+  .ct-g0 .ct-s1 {left:3%;top:16%}
+  .ct-g0 .ct-s3,.ct-g2 .ct-s2 {left:auto;right:3%;top:16%}
+  .ct-g0 .ct-s2 {top:38%}
+  .ct-seat .avatar {width:30px;height:30px}
+  .ct-actions button {height:min(44px,14cqh);min-width:140px}
+  .ct-response button {min-width:min(29cqw,140px)}
+  .ct-g2 .ct-hand button {width:13cqh;height:20cqh}
+  .ct-g2 .ct-hand button:not(:first-child) {margin-left:calc((72cqw - 13cqh)/max(10,var(--n) - 1) - 13cqh)}
+  .ct-heat {padding:5px 15px;line-height:1.1}
+  .ct-heat strong {display:inline;margin-right:5px}
+  .ct-center {gap:1cqh}
+  .ct-show {--w:11cqh;height:15cqh}
+  .ct-paper small {display:none}
+  .ct-actions {align-self:center}
+}
+@media(prefers-reduced-motion:reduce) {
+  .ct-table * {animation:none!important;transition:none!important}
+}

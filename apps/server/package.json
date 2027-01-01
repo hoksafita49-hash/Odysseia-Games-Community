@@ -1,0 +1,35 @@
+{
+  "name": "@odysseia/server",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./dist/index.js",
+    "./four": "./dist/four.js",
+    "./six": "./dist/six.js",
+    "./community": "./dist/community.js",
+    "./friend-entry": "./dist/friend-entry.js",
+    "./four/runtime": "./four/runtime.mjs",
+    "./rooms": "./dist/rooms.js"
+  },
+  "dependencies": {
+    "@odysseia/core": "workspace:*",
+    "@odysseia/database": "workspace:*",
+    "@redis/client": "6.4.0",
+    "fastify": "5.12.10",
+    "@fastify/cookie": "11.1.6",
+    "@odysseia/auth": "workspace:*",
+    "@odysseia/bot": "workspace:*",
+    "socket.io": "4.8.4",
+    "@odysseia/game-sdk": "workspace:*",
+    "@odysseia/doudizhu": "workspace:*",
+    "@odysseia/mahjong": "workspace:*",
+    "@odysseia/xiangqi": "workspace:*",
+    "@odysseia/bluff-deck": "workspace:*",
+    "@odysseia/bomb-party": "workspace:*"
+  },
+  "devDependencies": {
+    "socket.io-client": "4.8.4"
+  }
+}

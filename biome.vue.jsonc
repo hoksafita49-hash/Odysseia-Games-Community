@@ -1,0 +1,5 @@
+{
+  // 仅供 format 命令使用。完整模板解析模式默认不格式化内嵌脚本，保留既有格式检查。
+  "extends": ["./biome.json"],
+  "html": { "experimentalFullSupportEnabled": false }
+}

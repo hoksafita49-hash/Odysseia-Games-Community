@@ -1,0 +1,41 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/database"
+    },
+    {
+      "path": "packages/economy"
+    },
+    {
+      "path": "apps/server"
+    },
+    {
+      "path": "packages/auth"
+    },
+    {
+      "path": "apps/bot"
+    },
+    {
+      "path": "packages/game-sdk"
+    },
+    {
+      "path": "games/bluff-deck"
+    },
+    {
+      "path": "games/bomb-party"
+    },
+    {
+      "path": "games/doudizhu"
+    },
+    {
+      "path": "games/xiangqi"
+    },
+    {
+      "path": "games/mahjong"
+    }
+  ]
+}

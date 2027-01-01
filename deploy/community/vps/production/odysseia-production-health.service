@@ -1,0 +1,16 @@
+[Unit]
+Description=Odysseia 正式服本机只读巡检
+After=odysseia-production-db.service odysseia-production-cache.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/odysseia/production
+ExecStart=/usr/bin/python3 -I -B -X utf8 %h/odysseia/production/bin/health.py
+TimeoutStartSec=25s
+NoNewPrivileges=yes
+LimitCORE=0
+UMask=0077
+StandardInput=null
+StandardOutput=null
+StandardError=journal
+SyslogIdentifier=odysseia-production-health

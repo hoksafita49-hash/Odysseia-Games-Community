@@ -1,0 +1,10 @@
+[Unit]
+Description=Odysseia 正式服五分钟巡检
+
+[Timer]
+OnStartupSec=4min
+OnUnitActiveSec=5min
+AccuracySec=20s
+
+[Install]
+WantedBy=timers.target

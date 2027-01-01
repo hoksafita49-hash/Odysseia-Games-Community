@@ -1,0 +1,133 @@
+:root {
+  --paper: #fcfbf5;
+  --ink: #172f29;
+  --muted: #52655e;
+  --green: #125842;
+  --soft: #e3efe6;
+  --gold: #92702d;
+  --line: #d6dcd0;
+  --serif: "Songti SC", STSong, SimSun, serif;
+  font:
+    100% / 1.65 "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 4px;
+}
+
+.game-brand {
+  font:
+    700 clamp(1.2rem, 2.1vw, 1.875rem) / 1.1 Georgia,
+    serif;
+  letter-spacing: -0.045em;
+  color: var(--green);
+}
+
+.game-icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  background: currentColor;
+}
+
+.game-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.52em;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 12px;
+  font-weight: 600;
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+  touch-action: manipulation;
+}
+
+.game-button.primary {
+  width: 100%;
+  padding: 14px 18px;
+  min-height: 56px;
+  background: var(--green);
+  color: white;
+  font-size: 1.0625rem;
+}
+
+.game-button.icon {
+  font-size: 1.08rem;
+  border-radius: 50%;
+}
+
+.game-button:disabled {
+  cursor: default;
+  background: #52655e;
+}
+@media (hover: hover) {
+  .game-button:enabled:hover {
+    background: var(--soft);
+  }
+  .game-button.primary:enabled:hover {
+    background: #0d4837;
+  }
+}
+
+.game-button:active:enabled {
+  background: #cfe1d2;
+}
+.game-button.primary:active:enabled {
+  background: #093c2d;
+}
+
+.game-dialog {
+  margin: auto;
+  width: min(28rem, calc(100% - 32px));
+  max-height: 85vh;
+
+  padding: clamp(18px, 4vw, 30px);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overscroll-behavior: contain;
+}
+
+.game-dialog::backdrop {
+  background: rgb(13 38 31 / 45%);
+}
+.game-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.game-dialog h2 {
+  font: 900 1.5rem / 1.35 var(--serif);
+}
+.game-dialog p {
+  color: var(--muted);
+  margin-bottom: 1em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-button {
+    transition: none;
+  }
+}
+@supports (height: 100dvh) {
+  .game-dialog {
+    max-height: 85dvh;
+  }
+}

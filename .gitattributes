@@ -1,0 +1,37 @@
+* text=auto eol=lf
+/*.jsonc text eol=lf
+/.node-version text eol=lf
+/.env.example text eol=lf
+/*.json text eol=lf
+/*.yaml text eol=lf
+/.github/workflows/*.yml text eol=lf
+/apps/**/*.ts text eol=lf
+/apps/**/*.json text eol=lf
+/packages/**/*.ts text eol=lf
+/packages/**/*.json text eol=lf
+/packages/**/*.sql text eol=lf
+*.ts text eol=lf
+*.mts text eol=lf
+*.cts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.vue text eol=lf
+*.css text eol=lf
+/tests/**/*.json text eol=lf
+/scripts/**/*.json text eol=lf
+/games/**/*.json text eol=lf
+*.svg text eol=lf
+*.png binary
+*.webp binary
+*.py text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+*.template text eol=lf
+*.txt text eol=lf
+*.sh text eol=lf
+*.yaml text eol=lf
+**/Dockerfile text eol=lf
+/LICENSE text eol=lf

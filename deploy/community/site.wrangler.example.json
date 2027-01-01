@@ -1,0 +1,16 @@
+{
+  "name": "community-public",
+  "main": "./site-worker.mjs",
+  "compatibility_date": "2026-12-21",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "upload_source_maps": false,
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "./static",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "services": [{ "binding": "INTERNAL", "service": "community-internal" }]
+}

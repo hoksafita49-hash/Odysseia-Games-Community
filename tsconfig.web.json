@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["vite/client"]
+  },
+  "vueCompilerOptions": {
+    "strictTemplates": true
+  },
+  "include": [
+    "apps/web/**/*.ts",
+    "apps/web/**/*.vue",
+    "packages/ui/**/*.ts",
+    "packages/ui/**/*.vue",
+    "web-env.d.ts"
+  ],
+  "exclude": ["**/dist", "**/node_modules"]
+}

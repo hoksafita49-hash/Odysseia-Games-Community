@@ -1,0 +1,26 @@
+{
+  "name": "@odysseia/web",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "@odysseia/core": "workspace:*",
+    "vue": "3.5.48",
+    "@odysseia/ui": "workspace:*",
+    "socket.io-client": "4.8.4",
+    "@odysseia/game-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@odysseia/doudizhu": "workspace:*",
+    "@odysseia/mahjong": "workspace:*",
+    "@odysseia/xiangqi": "workspace:*",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.4"
+  },
+  "scripts": {
+    "dev": "node ../../local-run.ts module-web",
+    "build": "node ../../local-run.ts module-vite",
+    "test": "node ../../local-run.ts module-test"
+  }
+}

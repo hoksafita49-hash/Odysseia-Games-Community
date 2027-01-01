@@ -1,0 +1,22 @@
+name: 提出建议
+description: 描述一种对玩家或部署者有帮助的改进
+title: "[建议] "
+body:
+  - type: textarea
+    id: reason
+    attributes:
+      label: 使用场景
+      description: 哪个环节遇到了什么困难
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: 期望的改进
+      description: 完成后应当怎样操作，怎样判断成功
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 对现有玩法、权限、移动端或部署的影响

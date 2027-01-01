@@ -1,0 +1,452 @@
+.club.playing {
+  --edge: clamp(12px, 4vw, 56px);
+  display: flex;
+  flex-direction: column;
+  background: #103f34;
+  color: #fff9e8;
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+}
+.playing .club-bar {
+  width: 100%;
+  min-height: 60px;
+  margin: 0 auto;
+  border-color: #ffffff30;
+}
+.playing .club-bar .game-brand,
+:where(.playing .club-bar, .moves) .game-button:where(:not(.primary)) {
+  color: #fcf4d8;
+}
+:where(.playing .club-bar, .moves) .game-button:where(:not(.primary)):hover {
+  background: #ffffff18;
+}
+.felt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: min(100%, 72rem);
+  margin: auto;
+  --brass: #f6d18b;
+}
+.rail,
+.moves,
+.cards,
+.claim,
+.backs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rail {
+  gap: 18px;
+  font-size: 0.9375rem;
+  color: #dcebe1;
+  min-height: 60px;
+}
+.felt .rail h1 {
+  font-size: 1.375rem;
+  color: var(--brass);
+}
+.rail time {
+  margin-left: auto;
+  font-weight: bold;
+  color: var(--brass);
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
+}
+.rail .urgent {
+  color: #ffb397;
+}
+.arena {
+  flex: 1;
+  min-height: 330px;
+  position: relative;
+  margin: 10px 0 20px;
+  border-radius: 48% / 50%;
+  background: #15513f;
+  border: 1px solid #b7ad7470;
+  outline: 1px solid #b7ad7445;
+  outline-offset: 6px;
+  display: grid;
+  grid-template-columns: 24% 52% 24%;
+  grid-template-rows: auto 1fr auto;
+  place-items: center;
+}
+.place {
+  position: relative;
+  text-align: center;
+  padding: 8px 14px;
+  width: min(100%, 12rem);
+  background: #103f34;
+  border-radius: 14px;
+  line-height: 1.4;
+  border: 1px solid #54907a;
+  color: #e3eee4;
+}
+.place bdi {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.place span {
+  font-size: 0.875rem;
+}
+.place em {
+  font-style: normal;
+  white-space: nowrap;
+}
+.place small {
+  display: block;
+  color: var(--brass);
+}
+.place.active {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px #103f34;
+}
+.place.eliminated {
+  color: #b0c5bc;
+  border-style: dashed;
+}
+.place-0 {
+  grid-area: 3 / 2;
+  margin-bottom: -8px;
+}
+.place-1 {
+  grid-area: 2 / 1;
+}
+.place-2 {
+  grid-area: 1 / 2;
+  margin-top: -8px;
+}
+.place-3 {
+  grid-area: 2 / 3;
+}
+.claim {
+  grid-area: 2 / 2;
+  gap: clamp(22px, 4vw, 64px);
+  text-align: center;
+  width: 100%;
+}
+.target {
+  padding: 10px;
+  min-width: 96px;
+  color: var(--brass);
+  border-block: 1px solid #cdb0768f;
+  letter-spacing: 0.12em;
+}
+.target strong {
+  display: block;
+  font:
+    700 4.5rem / 1 Georgia,
+    serif;
+}
+.last {
+  max-width: 49%;
+  font-size: 0.9375rem;
+}
+.last bdi {
+  color: var(--brass);
+  font-weight: bold;
+}
+.backs {
+  height: 88px;
+  margin-bottom: 8px;
+}
+.backs i {
+  width: 60px;
+  aspect-ratio: 0.7;
+  border: 3px solid #ffefc7;
+  border-radius: 6px;
+  background: #202956;
+  display: grid;
+  place-items: center;
+  outline: 1px solid #dbb777;
+  outline-offset: -7px;
+  box-shadow: 0 2px 6px #0b201d77;
+}
+.backs i::after {
+  content: "✦";
+  color: #ebce92;
+  border: 1px solid;
+  font:
+    18px / 1.25 Georgia,
+    serif;
+  padding: 2px;
+  transform: rotate(45deg);
+}
+.backs i + i {
+  margin-left: -35px;
+  transform: rotate(9deg);
+}
+.backs i:first-child {
+  transform: rotate(-6deg);
+}
+.decision {
+  text-align: center;
+  padding-top: 8px;
+  min-height: clamp(220px, 31vh, 330px);
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+}
+.decision p {
+  margin: 6px auto;
+  line-height: 1.5;
+}
+.verdict {
+  color: var(--brass);
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.cards {
+  gap: clamp(5px, 1vw, 14px);
+  padding: 16px 0 4px;
+  width: 100%;
+}
+.face {
+  width: min(18%, 13vh, 120px);
+  aspect-ratio: 0.694;
+  position: relative;
+  border-radius: 9%;
+  color: #152e49;
+  background: #fff8e4;
+  border: 2px solid #ffecc8;
+  box-shadow:
+    0 4px 0 #cab688,
+    0 8px 14px #0002;
+  container-type: inline-size;
+  overflow: hidden;
+  cursor: pointer;
+}
+.face:disabled {
+  cursor: default;
+}
+.face span {
+  position: absolute;
+  inset: 5%;
+  background: url(./prints.webp) 20% .3% / auto 305%;
+  border-radius: 6%;
+}
+.rank-7 span {
+  background-position: 62% 50%;
+}
+.rank-9 span {
+  background-position: 79% 99.5%;
+}
+.rank-wild span {
+  background-position: 15% 99.5%;
+}
+.face strong {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  background: #fff8e4;
+  border-radius: 0 0 20% 0;
+  font:
+    700 44cqw / 1 Georgia,
+    serif;
+  min-width: 40%;
+  padding: 0 3% 6%;
+}
+.rank-7,
+.rank-wild {
+  color: #a4321c;
+}
+.face[aria-pressed="true"] {
+  transform: translateY(-14px);
+  outline: 3px solid #ffd177;
+  outline-offset: 2px;
+}
+.playing :focus-visible {
+  outline: 3px solid white;
+  outline-offset: 6px;
+}
+.moves {
+  gap: 12px;
+  width: min(100%, 23rem);
+  margin-top: 4px;
+}
+.moves .game-button {
+  flex: 1;
+  min-height: 50px;
+  border: 1px solid #d9bf81;
+}
+.moves .game-button.primary {
+  padding: 8px;
+  background: var(--brass);
+  color: #19352e;
+}
+.moves .game-button:disabled {
+  opacity: 0.55;
+}
+.moves .game-button.primary:enabled:hover {
+  background: #ffe4a7;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .face {
+    transition: transform 0.14s ease-out;
+  }
+  .backs,
+  .verdict {
+    animation: uncover 0.22s ease-out;
+  }
+  @keyframes uncover {
+    from {
+      opacity: 0.4;
+      transform: translateY(-6px);
+    }
+  }
+}
+@media (max-width: 680px) {
+  .playing .club-bar .game-brand {
+    font-size: 1.05rem;
+  }
+  .playing .club-bar {
+    min-height: 54px;
+    gap: 0;
+  }
+  .rail {
+    gap: 10px;
+    font-size: 0.8125rem;
+    min-height: 46px;
+  }
+  .felt .rail h1,
+  .rail time {
+    font-size: 1.0625rem;
+  }
+  .arena {
+    grid-template-columns: 26% 48% 26%;
+    min-height: 315px;
+    margin-bottom: 10px;
+    border-radius: 46%;
+  }
+  .place {
+    padding: 6px 3px;
+    width: min(100%, 8.5rem);
+    line-height: 1.25;
+  }
+  .place bdi {
+    font-size: 0.9375rem;
+  }
+  .place span,
+  .place small {
+    font-size: 0.75rem;
+  }
+  .claim {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .target {
+    min-width: 76px;
+    font-size: 0.8125rem;
+    padding: 4px;
+  }
+  .target strong {
+    font-size: 2.8rem;
+  }
+  .last {
+    max-width: 94%;
+    font-size: 0.8125rem;
+  }
+  .backs {
+    height: 58px;
+  }
+  .backs i {
+    width: 40px;
+  }
+  .backs i + i {
+    margin-left: -25px;
+  }
+  .decision {
+    min-height: 200px;
+    padding-top: 4px;
+    font-size: 0.9375rem;
+  }
+  .moves .game-button {
+    min-height: 46px;
+  }
+}
+@media (max-height: 510px) and (min-width: 640px) {
+  .club.playing {
+    --edge: 14px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .playing .club-bar {
+    min-height: 44px;
+  }
+  .felt {
+    display: grid;
+    grid-template-columns: 57% 41%;
+    gap: 0 2%;
+    grid-template-rows: auto 1fr;
+  }
+  .rail {
+    grid-column: span 2;
+    min-height: 36px;
+  }
+  .arena {
+    min-height: 240px;
+    margin: 8px 0;
+  }
+  .place {
+    font-size: 0.8125rem;
+    line-height: 1.15;
+    padding: 5px 3px;
+    width: min(100%, 9rem);
+  }
+  .place bdi {
+    font-size: 0.9375rem;
+  }
+  .place span,
+  .place small {
+    font-size: 0.75rem;
+  }
+  .target {
+    min-width: 68px;
+    font-size: 0.8125rem;
+    padding: 4px;
+  }
+  .target strong {
+    font-size: 3rem;
+  }
+  .last {
+    font-size: 0.8125rem;
+  }
+  .backs {
+    height: 60px;
+  }
+  .backs i {
+    width: 40px;
+  }
+  .backs i + i {
+    margin-left: -24px;
+  }
+  .decision {
+    min-height: 0;
+    font-size: 0.875rem;
+  }
+  .face {
+    width: min(18%, 88px);
+  }
+  .moves .game-button {
+    min-height: 44px;
+  }
+}
+@media (max-height: 650px) and (max-width: 639px) {
+  .arena {
+    min-height: 252px;
+  }
+  .backs {
+    display: none;
+  }
+  .decision {
+    min-height: 168px;
+  }
+  .rail {
+    min-height: 36px;
+  }
+  .playing .club-bar {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,581 @@
+/* X1 胡桃木桌。独立容器接收外壳扣除安全区与工具行后的实际空间。 */
+.surface.xv2 {
+  container: wood / size;
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  isolation: isolate;
+  color: #fff2d7;
+  background:
+    radial-gradient(ellipse at 47% 41%, transparent 34%, #1d0b037a 100%),
+    linear-gradient(114deg, #ffd29e17, transparent 60%, #18090221),
+    url("./xiangqi-v2-walnut.svg") center top / 520px 900px repeat,
+    linear-gradient(90deg, #502915, #66391f 42%, #56301b);
+  font-size: 15px;
+  user-select: none;
+}
+.surface.xv2::before {
+  content: none;
+}
+.xv2 .xv-stage {
+  --board: min(97.6cqw, (100cqh - 194px) * 0.903846);
+  display: grid;
+  width: 100%;
+  height: 100%;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) 68px;
+  align-items: center;
+  justify-items: center;
+  position: relative;
+}
+.xv2 :is(.x-table, .x-clocks, .x-panel) {
+  display: contents;
+}
+.xv2 .xv-board {
+  position: relative;
+  grid-area: 2 / 1 / 3 / 3;
+  width: var(--board);
+  aspect-ratio: 940 / 1040;
+  border-radius: 1.5% / 1.35%;
+  box-shadow:
+    0 2px #ae692f,
+    0 5px #753d1d,
+    1px 7px 3px #210f06a1,
+    5px 14px 22px #15060061;
+  background: #cb894d;
+}
+.xv2 .xv-carving {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.xv2 .x-grid {
+  position: absolute;
+  inset: 1.923077% 2.12766%;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  box-shadow: none;
+  background: none;
+  margin: 0;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+  container-type: inline-size;
+}
+.xv2 .x-grid button {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  border-radius: 10%;
+  -webkit-tap-highlight-color: transparent;
+}
+.xv2 .x-grid button span.xv-man {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  pointer-events: none;
+  filter: drop-shadow(0.32cqw 0.48cqw 0.38cqw #3e19018c);
+}
+.xv2 .x-grid button svg {
+  inset: 0;
+  overflow: visible;
+}
+.xv2 .x-grid button.red .xv-man,
+.xv2 .x-grid .xv-fade.red {
+  color: #a42b18;
+}
+.xv2 .x-grid button.black .xv-man,
+.xv2 .x-grid .xv-fade.black {
+  color: #30261d;
+}
+.xv2 .x-grid .origin,
+.xv2 .x-grid .xv-arrival {
+  z-index: 2;
+}
+.xv2 .x-grid .origin span.xv-man {
+  transform: translateY(-12%) scale(1.045);
+  filter: drop-shadow(0.39cqw 1.35cqw 0.75cqw #4e23029e);
+}
+.xv2 .x-grid button.target::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  width: 24%;
+  height: 24%;
+  border-radius: 50%;
+  background: #22784ecc;
+  box-shadow:
+    0 0 0 1px #f9ffce63,
+    inset 0 1px 2px #093c2680;
+}
+.xv2 .x-grid button.target.xv-eat::after {
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  border: clamp(2px, 0.8cqw, 4px) solid #07593b;
+  background: none;
+  box-shadow:
+    inset 0 0 0 1px #fff4bd,
+    0 0 0 1px #fff4bd;
+}
+.xv2 .x-grid button::before {
+  position: absolute;
+  pointer-events: none;
+}
+.xv2 .x-grid .xv-start::before {
+  content: "";
+  width: 36%;
+  height: 36%;
+  transform: rotate(45deg);
+  border: max(2px, 0.43cqw) solid #9e481d;
+  box-shadow: 0 0 0 1px #ffeaba;
+  background: #ffc86670;
+}
+.xv2 .x-grid :is(.xv-end, .origin, .xv-check)::before {
+  content: "";
+  inset: -1%;
+  --corner: #86340e;
+  --bar: linear-gradient(var(--corner) 0 0);
+  background:
+    var(--bar) left top,
+    var(--bar) right top,
+    var(--bar) left bottom,
+    var(--bar) right bottom,
+    var(--bar) left top,
+    var(--bar) right top,
+    var(--bar) left bottom,
+    var(--bar) right bottom;
+  background-size:
+    22% 6%,
+    22% 6%,
+    22% 6%,
+    22% 6%,
+    6% 22%,
+    6% 22%,
+    6% 22%,
+    6% 22%;
+  background-repeat: no-repeat;
+  border-radius: 4%;
+}
+.xv2 .x-grid .origin::before {
+  --corner: #12674b;
+}
+.xv2 .x-grid .xv-check::before {
+  --corner: #bf2012;
+  box-shadow: 0 0 12px #bd2511;
+}
+.xv2 .x-grid button:focus-visible {
+  outline: 3px solid #074d3d;
+  outline-offset: -1px;
+}
+.xv2 .x-grid .xv-fade {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xv2 .x-grid .xv-man {
+    transition:
+      transform 110ms ease-out,
+      filter 110ms ease-out;
+  }
+  .xv2 .x-grid .xv-arrival .xv-man {
+    animation: xv-land 225ms cubic-bezier(0.28, 0.65, 0.35, 1);
+  }
+  .xv2 .x-grid .xv-fade {
+    animation: xv-capture 210ms ease-out;
+  }
+  .xv2 .x-grid .target:not(.xv-eat)::after {
+    animation: xv-show 120ms ease-out;
+  }
+}
+@keyframes xv-show {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+}
+@keyframes xv-land {
+  0% {
+    transform: translate(var(--xv-dx), calc(var(--xv-dy) - 10%)) scale(1.04);
+  }
+  80% {
+    transform: translateY(3%) scale(0.97);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes xv-capture {
+  0%,
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.xv2 .xv-player {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2cqw, 18px);
+  max-width: 94%;
+  min-width: 0;
+  color: #ffeaca;
+  text-shadow: 0 2px 5px #2f0c03;
+}
+.xv2 .xv-top {
+  grid-area: 1 / 1 / 2 / 3;
+  justify-self: start;
+  margin-left: 4cqw;
+  max-width: 74%;
+}
+.xv2 .xv-bottom {
+  grid-area: 3 / 2;
+  justify-self: end;
+  margin-right: 7cqw;
+  flex-direction: row-reverse;
+}
+.xv2 .xv-player time {
+  flex: none;
+  font-size: clamp(19px, 3.5cqw, 28px);
+  line-height: 1.12;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  padding: 0.22em 0.25em;
+  border-radius: 7px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-weight: 700;
+  color: #fff2d8;
+  background: #222f29;
+  box-shadow:
+    inset 0 0 0 1px #c59961,
+    0 2px 4px #27120150;
+}
+.xv2 .xv-player.current {
+  border-bottom: 0;
+}
+.xv2 .xv-player.current time {
+  color: #ffe3a0;
+  background: #10483c;
+  box-shadow:
+    inset 0 0 0 1px #ffdb90,
+    0 2px 4px #20140660;
+}
+.xv2 .xv-player.xv-low time {
+  color: #fff5df;
+  background: #8b2a1c;
+}
+.xv2 .x-panel .xv-alert {
+  color: #ffb08a;
+}
+.xv2 .xv-message {
+  grid-area: 3 / 1;
+  justify-self: start;
+  margin-left: 8cqw;
+  text-align: left;
+  color: #fff6df;
+  text-shadow: 0 1px 4px #2e0f02;
+}
+.xv2 .xv-message small {
+  font:
+    600 0.82rem / 1.4 Georgia,
+    serif;
+  letter-spacing: 0.055em;
+  color: #f6cf9a;
+}
+.xv2 .x-panel p {
+  font: 600 clamp(13px, 3.75cqw, 17px) / 1.4 var(--serif);
+  margin: 3px 0 0;
+}
+.xv2 .x-panel .moves {
+  grid-area: 4 / 1 / 5 / 3;
+  align-self: start;
+  margin: 0;
+  gap: 6px;
+  flex-direction: row;
+}
+.xv2 .x-panel .moves span {
+  color: #ffe4ba;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 18px;
+}
+.xv2 .x-panel .moves button {
+  border: 1px solid #edc58b;
+  border-radius: 12px;
+  min-height: 44px;
+  min-width: clamp(68px, 23cqw, 100px);
+  padding: 5px 10px;
+  color: #ffedc8;
+  background: linear-gradient(#2a6051, #113b32);
+  box-shadow:
+    inset 0 1px #fff1a838,
+    0 2px 4px #190d067d;
+  font-weight: 600;
+}
+.xv2 .x-panel .moves button.xv-yes {
+  background: linear-gradient(#fee1a6, #dea95f);
+  color: #44260d;
+}
+.xv2 .x-panel .moves button:disabled {
+  color: #dfc9ac;
+  background: #301b13b8;
+  border-color: #e1b37957;
+  box-shadow: none;
+  opacity: 1;
+}
+.xv2 .x-panel .moves button:enabled:active {
+  transform: translateY(1px);
+  filter: brightness(0.9);
+}
+@container wood (orientation: portrait) {
+  .xv2 .xv-player {
+    gap: 6px;
+  }
+  .xv2 .xv-bottom {
+    margin-right: 4cqw;
+    flex-direction: row-reverse;
+  }
+  .xv2 .xv-message {
+    margin-left: 4cqw;
+  }
+  .xv2 .x-panel .moves {
+    row-gap: 2px;
+  }
+}
+@container wood (orientation: landscape) {
+  .xv2 .xv-stage {
+    --board: min(86cqh, 100cqw - 306px);
+    --wing: min(27cqw, (100cqw - var(--board)) / 2, 350px);
+    grid-template-columns: var(--wing) var(--board) var(--wing);
+    grid-template-rows: 1fr auto 1fr;
+    justify-content: center;
+  }
+  .xv2 .xv-board {
+    grid-area: 1 / 2 / 4 / 3;
+  }
+  .xv2 .xv-player {
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    justify-self: center;
+  }
+  .xv2 .xv-top {
+    grid-area: 1 / 1 / 3 / 2;
+    max-width: 90%;
+  }
+  .xv2 .xv-bottom {
+    grid-area: 3 / 3;
+    max-width: 90%;
+  }
+  .xv2 .xv-message {
+    grid-area: 3 / 1;
+    padding: 3px 6px;
+    border-radius: 8px;
+    background: #28190fd9;
+    justify-self: center;
+    text-align: center;
+    margin: 0;
+  }
+  .xv2 .x-panel .moves {
+    grid-area: 2 / 3;
+    align-self: center;
+    max-width: 94%;
+    gap: 5px;
+  }
+  .xv2 .x-panel .moves button {
+    min-width: clamp(54px, 7cqw, 88px);
+    padding: 6px 9px;
+  }
+}
+@container wood (max-aspect-ratio: 7 / 5) and (orientation: landscape) {
+  .xv2 .xv-stage {
+    --board: min(86cqh, 58cqw);
+  }
+  .xv2 .x-panel .moves {
+    flex-direction: column;
+  }
+}
+@container wood (max-height: 360px) and (orientation: landscape) {
+  .xv2 .xv-player {
+    gap: 4px;
+  }
+  .xv2 .xv-player time {
+    font-size: 19px;
+    padding-block: 0.08em;
+  }
+  .xv2 .x-panel .moves button {
+    min-width: 54px;
+    padding-inline: 7px;
+  }
+}
+
+@container wood (orientation: landscape) and (max-height: 285px) {
+  .xv2 .xv-player {
+    gap: 2px;
+  }
+  .xv2 .xv-player time {
+    font-size: 16px;
+    padding-block: 0;
+  }
+  .xv2 .x-panel .moves {
+    row-gap: 2px;
+  }
+}
+
+.xv2 .xv-player .v-seat {
+  max-width: 100%;
+  min-width: 0;
+}
+.xv2 .xv-player .v-seat-button {
+  max-width: 100%;
+}
+.xv2 .xv-player .v-clock {
+  display: none;
+}
+.xv2 .xv-red .v-role {
+  color: #ffb395;
+}
+@container wood (orientation: portrait) {
+  .xv2 .xv-top {
+    margin-left: max(54px, 5cqw);
+    max-width: calc(100% - 115px);
+  }
+  .xv2 .xv-bottom {
+    max-width: calc(100% - 4cqw);
+  }
+  .xv2 .xv-bottom time {
+    font-size: clamp(16px, 4.25cqw, 24px);
+  }
+  .xv2 .xv-bottom .v-seat-button {
+    flex-direction: row-reverse;
+    border-radius: 14px 40px 40px 14px;
+    padding: 4px 4px 4px 9px;
+    text-align: right;
+  }
+  .xv2 .xv-bottom .v-role {
+    max-width: none;
+    flex: none;
+  }
+  .xv2 .xv-bottom .v-caption {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+}
+@container wood (orientation: portrait) and (max-height: 615px) {
+  .xv2 .xv-bottom {
+    gap: 3px;
+  }
+  .xv2 .xv-bottom time {
+    position: static;
+    font-size: 14px;
+  }
+  .xv2 .xv-message {
+    margin-left: 2cqw;
+  }
+  .xv2 .x-panel p {
+    font-size: 12px;
+  }
+}
+
+/* 松风棋亭。场景只在棋盘后方，沿用原有棋格、双钟与落子热区。 */
+.xv2 .xv-stage::before,
+.xv2 .xv-stage::after {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+.xv2 .xv-stage::before {
+  content: "";
+  grid-area: 1 / 1 / 2 / -1;
+  place-self: stretch;
+  inset: 0 0 -6px;
+  background:
+    linear-gradient(transparent 65%, #112e2844 89%, #201107ba),
+    url("./xiangqi-v2-pines.svg") center 52% / cover no-repeat #e8ddbd;
+  box-shadow:
+    inset 0 -8px #482615,
+    inset 0 -10px #dcab66;
+}
+.xv2 .xv-stage::after {
+  grid-area: 1 / 1 / 2 / -1;
+  place-self: start center;
+  top: 5px;
+  padding: 0.28em 0.56em 0.28em 0.76em;
+  white-space: nowrap;
+  font:
+    700 clamp(18px, 4.5cqw, 30px) / 1.15 "STKaiti",
+    "KaiTi",
+    var(--serif);
+  letter-spacing: 0.2em;
+  color: #ffe3a4;
+  background: linear-gradient(#204d41, #103a32);
+  border: 1px solid #663c1b;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 1px #e2bd79,
+    0 2px #582e17,
+    0 3px 7px #37241055;
+}
+/* 只延伸到房间的普通边距，刘海及系统手势区仍留给宿主。 */
+@media (orientation: portrait) {
+  .club.playing .surface.xv2 {
+    --wood-bleed: max(
+      0px,
+      var(--edge, 0px) -
+      max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px))
+    );
+    width: calc(100% + 2 * var(--wood-bleed));
+    margin-inline: calc(-1 * var(--wood-bleed));
+  }
+}
+/* 有独立题匾空间时才下移对手。短屏保留顶部两端的工具区。 */
+@container wood (min-height: 665px) and (max-aspect-ratio: 4 / 7) {
+  .xv2 .xv-stage::after {
+    content: "松风棋亭" / "";
+  }
+  .xv2 .xv-top {
+    align-self: end;
+    margin: 0 0 clamp(8px, 1.2cqh, 20px) 4cqw;
+    max-width: 64%;
+  }
+}
+@container wood (orientation: landscape) {
+  .xv2 .xv-stage::before {
+    grid-area: auto;
+    inset: 0 0 auto;
+    height: clamp(46cqh, 37.5cqw, 84cqh);
+    background-position: center 45%;
+    box-shadow:
+      inset 0 -5px #482615,
+      inset 0 -7px #c08b4c;
+  }
+}
+@container wood (orientation: landscape) and (min-width: 760px) and (min-height: 495px) {
+  .xv2 .xv-stage::after {
+    content: "松风棋亭" / "";
+    grid-area: 1 / 1;
+    top: 5cqh;
+    font-size: clamp(18px, 2cqw, 26px);
+  }
+}

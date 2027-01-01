@@ -1,0 +1,25 @@
+[Unit]
+Description=Odysseia 游戏正式服 Discord 网关
+
+[Service]
+Type=exec
+WorkingDirectory=%h/odysseia/production/current
+RuntimeDirectory=odysseia-bot
+RuntimeDirectoryMode=0700
+LoadCredential=deployment:%h/odysseia/production/config/deployment.json
+LoadCredential=botToken:%h/.config/odysseia/botToken
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_USE_ENV_PROXY
+ExecStart=%h/odysseia/bin/node --no-global-search-paths apps/bot/friend-linux.mjs
+NoNewPrivileges=yes
+LimitCORE=0
+UMask=0077
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=30s
+TimeoutStopSec=40s
+StandardOutput=journal
+StandardError=null
+SyslogIdentifier=odysseia-bot
+
+[Install]
+WantedBy=default.target

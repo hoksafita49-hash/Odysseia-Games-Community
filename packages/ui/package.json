@@ -1,0 +1,14 @@
+{
+  "name": "@odysseia/ui",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "dependencies": {
+    "@odysseia/core": "workspace:*",
+    "vue": "3.5.48"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

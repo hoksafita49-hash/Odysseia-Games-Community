@@ -1,0 +1,36 @@
+[Unit]
+Description=Odysseia production free tables
+After=odysseia-production-db.service odysseia-production-cache.service
+ConditionPathExists=%h/odysseia/production/state/storage-production.v1
+ConditionPathExists=%h/odysseia/production/state/postgres.system-id
+ConditionPathExists=%h/odysseia/production/state/storage-production.ready.json
+StartLimitIntervalSec=180
+StartLimitBurst=4
+
+[Service]
+Type=exec
+WorkingDirectory=%h/odysseia/production/current
+RuntimeDirectory=odysseia-production
+RuntimeDirectoryMode=0700
+LoadCredential=deployment:%h/odysseia/production/config/deployment.json
+LoadCredential=postgresPassword:%h/odysseia/production/config/postgresPassword
+LoadCredential=redisPassword:%h/odysseia/production/config/redisPassword
+LoadCredential=sessionSecret:%h/odysseia/production/config/sessionSecret
+LoadCredential=clientSecret:%h/.config/odysseia/officialClientSecret
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_USE_ENV_PROXY
+ExecStartPre=/usr/bin/systemctl --user --quiet is-active odysseia-production-db.service
+ExecStartPre=/usr/bin/systemctl --user --quiet is-active odysseia-production-cache.service
+ExecStart=%h/odysseia/tools/node-v24.24.0-linux-x64/bin/node --no-global-search-paths apps/server/production-linux.mjs
+NoNewPrivileges=yes
+LimitCORE=0
+UMask=0077
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=10s
+TimeoutStopSec=75s
+StandardOutput=journal
+StandardError=null
+SyslogIdentifier=odysseia-production
+
+[Install]
+WantedBy=default.target

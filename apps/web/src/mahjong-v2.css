@@ -1,0 +1,1104 @@
+/* 上层仅绘牌、方位、座位和操作。桌底与裁决动效由宿主分层合成。 */
+.m-table.m-v2 {
+  --mj-gold: #ffdf9c;
+  --mj-rise: 18%;
+  --mj-edge: max(6px, env(safe-area-inset-left));
+  --mj-drop: clamp(2px, 0.36vmin, 6px);
+  container: mj / size;
+  align-self: stretch;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  align-items: stretch;
+  color: #fff3d2;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+}
+.m-table.m-v2::before {
+  content: none;
+}
+.m-table.m-v2:has(.m-choices) {
+  padding: 0;
+}
+.m-v2[data-stage="exchange"] {
+  --mj-rise: 32%;
+}
+.m-v2 .mj-rim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.m-table.m-v2 .m-river {
+  container: felt / size;
+  grid-area: 1 / 1;
+  display: block;
+  width: min(100%, 2160px);
+  height: auto;
+  min-height: 0;
+  margin: 0 auto;
+}
+.m-table.m-v2 .m-river .m-seat {
+  position: static;
+  display: contents;
+}
+.m-v2 .mj-plane {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.m-v2 .mj-plane > div {
+  display: contents;
+}
+.m-v2 :is(.mj-edge-row, .mj-plane .mj-wall, .mj-river-grid) {
+  position: absolute;
+  pointer-events: none;
+  width: max-content;
+}
+.m-v2 :is(.mj-edge-row, .mj-wall, .mj-rack, .mj-melds) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.m-v2 .mj-edge-row {
+  --unit: min(2.12cqw, 6.6cqh);
+  --mj-drop: 1px;
+  gap: min(1cqw, 2cqh);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.m-v2 .mj-pos-2 .mj-edge-row {
+  top: 1.3%;
+}
+.m-v2 .mj-pos-0 .mj-edge-row {
+  bottom: 3%;
+  --unit: min(2.4cqw, 6.8cqh);
+}
+.m-v2 .mj-wall {
+  --unit: min(2.83cqw, 8.6cqh);
+  filter: drop-shadow(0 0.95cqh 0.65cqh #001a1b99);
+}
+.m-v2 .mj-plane .mj-wall {
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.m-v2 .mj-pos-2 .mj-wall {
+  top: 16%;
+  --unit: min(2.52cqw, 7.75cqh);
+}
+.m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-wall,
+.m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-edge-row {
+  top: 51%;
+  transform: translate(-50%, -50%) skewX(var(--lean)) rotate(var(--turn));
+}
+.m-v2 .mj-plane .mj-pos-0 .mj-wall {
+  top: 79%;
+}
+.m-v2 .mj-pos-3 {
+  --turn: 90deg;
+  --lean: -10deg;
+  --edge-x: 17.5%;
+  --wall-x: 24%;
+  --river-x: 31.5%;
+}
+.m-v2 .mj-pos-1 {
+  --turn: -90deg;
+  --lean: 10deg;
+  --edge-x: 82.5%;
+  --wall-x: 76%;
+  --river-x: 68.5%;
+}
+.m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-edge-row {
+  left: var(--edge-x);
+  --unit: min(2.05cqw, 5.24cqh);
+}
+.m-v2 .mj-plane :is(.mj-pos-1, .mj-pos-3) .mj-wall {
+  left: var(--wall-x);
+  --unit: min(2.18cqw, 6cqh);
+}
+/* 沿桌边排列的牌背只取张数。双层墩使用同一背纹，并露出第二层瓷边。 */
+.m-v2 .mj-back {
+  display: block;
+  box-sizing: border-box;
+  position: relative;
+  width: var(--unit);
+  height: calc(var(--unit) * 1.25);
+  border-radius: 12% / 10%;
+  background: linear-gradient(135deg, #60d5bb 0%, #15877f 29%, #076967 73%, #084b49);
+  border: 1px solid #063d39;
+  box-shadow:
+    inset 1px 1px 1px #c0fff4a1,
+    inset -1px -2px 2px #022e2d85;
+}
+.m-v2 .mj-rack {
+  filter: drop-shadow(0 1cqh 0.9cqh #001c1b9e);
+}
+.m-v2 .mj-rack .mj-back {
+  height: calc(var(--unit) * 1.38);
+  background: linear-gradient(#fffee7, #dbcaa6 9%, #167273 10%, #2ca49d 17%, #096b69 52%, #053d40);
+}
+.m-v2 .mj-wall .mj-back {
+  height: calc(var(--unit) * 0.66);
+  border-radius: 14% 14% 7% 7%;
+  box-shadow:
+    inset 0 1px 2px #92f6db99,
+    0 0.6cqh #043c39,
+    0 1.38cqh #fff6d6,
+    0 1.65cqh #a09477;
+}
+.m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-rack .mj-back {
+  height: calc(var(--unit) * 0.98);
+  background: linear-gradient(#fffee0, #e2dfca 36%, #b4a784 39%, #2b8b83 42%, #075652);
+}
+.m-v2 .mj-wall .mj-double {
+  transform: translateY(-0.64cqh);
+  box-shadow:
+    inset 1px 1px 2px #a1fde188,
+    0 0.5cqh #0b4641,
+    0 1.2cqh #fff9d8,
+    0 1.45cqh #a29374,
+    0 2cqh #07524e,
+    0 2.73cqh #f3eccb,
+    0 3cqh #847757;
+}
+.m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-wall .mj-back {
+  height: calc(var(--unit) * 1.33);
+}
+.m-v2 .mj-melds {
+  gap: clamp(3px, 0.54cqw, 10px);
+}
+.m-v2 .mj-melds .discards {
+  position: relative;
+  display: flex;
+  max-width: none;
+  flex-wrap: nowrap;
+  gap: 0;
+  margin: 0;
+  filter: drop-shadow(0 2px 2px #001d1c80);
+}
+.m-v2 .mj-melds .discards > :is(.tile, .mj-back) {
+  width: var(--unit);
+}
+.m-v2 .mj-river-grid > span {
+  display: block;
+  min-width: 0;
+}
+.m-v2 .mj-melds .discards > span:first-child {
+  position: absolute;
+  z-index: 1;
+  left: -3px;
+  bottom: -3px;
+  background: #113a30;
+  border: 1px solid #dfbf72;
+  color: #ffe5a2;
+  border-radius: 3px;
+  font: 600 clamp(9px, 1.1cqw, 14px) / 1.1 var(--serif, serif);
+}
+.m-v2 .mj-profile {
+  position: absolute;
+  max-width: min(15%, 220px);
+  z-index: 5;
+  line-height: 1.2;
+  --v-avatar-size: clamp(31px, 5.35cqw, 64px);
+  --v-name-width: 6em;
+}
+.m-v2 .mj-pos-0 .mj-profile {
+  bottom: 0;
+  left: 2.1%;
+}
+.m-v2 .mj-pos-2 .mj-profile {
+  top: 1%;
+  right: 66.5%;
+}
+.m-v2 .mj-pos-3 .mj-profile {
+  top: 50%;
+  left: 1%;
+  translate: 0 -50%;
+}
+.m-v2 .mj-pos-1 .mj-profile {
+  top: 50%;
+  right: 1%;
+  translate: 0 -50%;
+}
+.m-v2 .mj-profile .v-seat-button {
+  background: linear-gradient(105deg, #001a1ac9, #00352fe6 62%, #002d24ba);
+  box-shadow:
+    inset 0 0 0 1px #f7d88f62,
+    0 3px 8px #0018174d;
+  color: #fff6dc;
+  padding: 2px 9px 2px 2px;
+  gap: 5px;
+  border-radius: 80px;
+}
+.m-v2 .mj-profile .v-name {
+  font-weight: 700;
+  text-shadow: 0 1px 2px #082419;
+}
+.m-v2 .mj-profile .v-caption {
+  color: #ffde8d;
+  font-size: clamp(11px, 1.1cqw, 16px);
+}
+.m-v2 .mj-profile .v-avatar {
+  box-shadow:
+    0 0 0 1px #452907,
+    0 0 0 2px #ffe5a4,
+    0 3px 4px #001d1a8a;
+}
+.m-v2 .mj-dealer .v-avatar::after {
+  content: "庄";
+  position: absolute;
+  bottom: -2px;
+  right: -3px;
+  border: 1px solid #ffe5a4;
+  border-radius: 50%;
+  background: linear-gradient(#c34d2c, #7e1615);
+  color: #ffebac;
+  font: 800 clamp(11px, 1.25cqw, 17px) / 1.38 var(--serif, serif);
+  width: 1.4em;
+  text-align: center;
+}
+.m-v2 .current .mj-profile .v-seat-button {
+  box-shadow:
+    inset 0 0 0 1px #ffde88,
+    0 0 10px #ffc7456b;
+}
+.m-v2 .mj-profile .v-clock {
+  display: none;
+}
+.m-v2 .mj-profile small {
+  width: max-content;
+  max-width: 100%;
+  margin: 2px auto 0;
+  padding: 1px 6px;
+  color: #ffeabd;
+  border: 1px solid #dec68688;
+  border-radius: 12px;
+  background: #0a322e;
+}
+/* 牌河只画未领取实体。横向按行数扩容，侧向按座次转向。 */
+.m-v2 .mj-river-grid.discards {
+  --mj-drop: 1px;
+  --d: min(3.14cqw, calc(10.8cqh / var(--mj-rows)), 54px);
+  display: grid;
+  grid-template-columns: repeat(var(--mj-cols), var(--d));
+  gap: 2px 1px;
+  max-width: none;
+  margin: 0;
+  left: 50%;
+  transform: translateX(-50%) scaleY(0.77);
+  filter: drop-shadow(0 2px 1px #00292370);
+}
+.m-v2 .mj-river-grid .tile {
+  width: 100%;
+}
+.m-v2 .mj-pos-2 .mj-river-grid {
+  bottom: 63%;
+  transform-origin: center bottom;
+}
+.m-v2 .mj-pos-0 .mj-river-grid {
+  top: 70%;
+  transform-origin: center top;
+}
+.m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-river-grid {
+  --d: min(2.35cqw, 6.3cqh, calc(8.6cqw / var(--mj-rows)));
+  left: var(--river-x);
+  top: 51%;
+  transform: translate(-50%, -50%) skewX(calc(var(--lean) * 0.55)) rotate(var(--turn)) scaleY(0.87);
+}
+.m-v2 .mj-latest {
+  position: relative;
+  z-index: 1;
+}
+.m-v2 .mj-latest .tile {
+  outline: 2px solid #ffcf48;
+  outline-offset: -1px;
+  filter: drop-shadow(0 0 4px #ffc239);
+}
+.m-v2 .mj-latest::after {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  translate: -50% -2px;
+  width: clamp(10px, 1.8cqw, 24px);
+  height: clamp(7px, 1.25cqw, 17px);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: linear-gradient(#fff8bc 15%, #ffcd47 30%, #f68816 76%);
+}
+.m-v2 .mj-claimed .tile {
+  outline-color: #fffba3;
+  filter: drop-shadow(0 0 6px #ffb113) brightness(1.15);
+}
+.m-table.m-v2 .m-river .m-tray {
+  position: absolute;
+  top: 51%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  gap: 0;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  pointer-events: none;
+  color: #ffedbb;
+  white-space: nowrap;
+  font: 700 clamp(11px, 1.28cqw, 20px) / 1.1 var(--serif, serif);
+  text-shadow: 0 2px 2px #001614;
+}
+.m-v2 .mj-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(14.2cqw, 38cqh);
+  aspect-ratio: 1.56;
+  background:
+    radial-gradient(
+      ellipse closest-side,
+      #081e1c 45%,
+      #264c3d 48%,
+      #f6d592 50%,
+      #725122 52%,
+      transparent 55%
+    ),
+    linear-gradient(137deg, #244f40, #081f1c 59%, #154237);
+  color: #f7d186;
+  border: 2px solid #d0a659;
+  border-radius: 10% / 15%;
+  box-shadow:
+    0 0 0 1px #38220c,
+    0 3px #452f14,
+    0 6px 9px #011713aa,
+    inset 0 0 11px #020c0c;
+}
+.m-v2 .mj-dial::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid #ebce806b;
+  border-radius: 9% / 16%;
+  background:
+    radial-gradient(circle at 4% 7%, #efc977 1.2%, transparent 2%),
+    radial-gradient(circle at 96% 7%, #efc977 1.2%, transparent 2%),
+    radial-gradient(circle at 4% 93%, #efc977 1.2%, transparent 2%),
+    radial-gradient(circle at 96% 93%, #efc977 1.2%, transparent 2%);
+}
+.m-v2 .mj-dial b {
+  position: absolute;
+  line-height: 1;
+  font-size: clamp(10px, min(1.75cqw, 4.25cqh), 25px);
+}
+.m-v2 .mj-dial .mj-pos-0 {
+  bottom: 5%;
+}
+.m-v2 .mj-dial .mj-pos-1 {
+  right: 9%;
+}
+.m-v2 .mj-dial .mj-pos-2 {
+  top: 5%;
+}
+.m-v2 .mj-dial .mj-pos-3 {
+  left: 9%;
+}
+.m-v2 .mj-dial b.lit {
+  color: #fff8ce;
+  text-shadow:
+    0 0 3px #fff195,
+    0 0 7px #ffa820,
+    0 0 13px #ff9308;
+}
+.m-v2 .mj-dial b.lit::before {
+  content: "";
+  position: absolute;
+  inset: -15% -50%;
+  background: radial-gradient(ellipse, #f28f00b0, transparent 70%);
+  z-index: -1;
+}
+.m-v2 .mj-dial time {
+  font: 800 clamp(14px, min(2.3cqw, 6.1cqh), 36px) / 1 system-ui;
+  color: #f0fff7;
+  text-shadow: 0 0 5px #83edcf80;
+}
+.m-v2 .mj-dial small,
+.m-v2 .mj-legend {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.m-v2 .mj-remain {
+  position: absolute;
+  top: calc(100% + 4px);
+  padding: 0 0.75em;
+  border-radius: 12px;
+  background: linear-gradient(90deg, transparent, #001f1ce8 18% 82%, transparent);
+}
+.m-v2 .m-area {
+  --mj-face: clamp(32px, min(max(44px, 6.18cqw), 6.62cqw, 15.3cqh), 136px);
+  grid-area: 2 / 1;
+  padding: 0 max(6px, env(safe-area-inset-right))
+    max(calc(var(--mj-drop) * 3.3), env(safe-area-inset-bottom)) var(--mj-edge);
+  min-width: 0;
+}
+.m-v2 .m-hand {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: clamp(1px, 0.17cqw, 3px);
+  width: 100%;
+  margin-inline: auto;
+  padding-top: calc(var(--mj-face) * 0.26 + 5px);
+}
+.m-v2[data-stage="exchange"] .m-hand {
+  padding-top: calc(var(--mj-face) * 0.45 + 5px);
+}
+.m-v2 .mj-tabs button {
+  background: none;
+  color: #fff3d8;
+  border: 1px solid #ccbb8c;
+  border-radius: 8px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.m-v2 .m-hand button {
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 1 var(--mj-face);
+  width: var(--mj-face);
+  min-width: 32px;
+  min-height: 44px;
+  aspect-ratio: 48 / 66;
+  padding: 0;
+  border: 0;
+  border-radius: 9%;
+  background: transparent;
+  opacity: 1;
+}
+.m-v2 .m-hand :is(.mj-drawn, .mj-missing-start) {
+  margin-left: clamp(5px, 0.85cqw, 16px);
+}
+.m-v2 .m-hand .mj-drawn {
+  box-shadow:
+    0 0 0 2px #ffe398,
+    0 0 10px #ffc54a91;
+}
+.m-v2 .m-hand .tile {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.m-v2 .m-hand button:focus-visible {
+  outline: 3px solid #ffdc7f;
+}
+.m-v2:has(:where(.v-tools)[data-reduced="true"]) .m-hand button {
+  transition: none;
+}
+.m-v2 .m-hand button[aria-pressed="true"] {
+  transform: translateY(calc(-1 * var(--mj-rise)));
+  outline: 2px solid #ffe989;
+  box-shadow:
+    0 0 6px #ffc03e,
+    0 0 17px #ffba27bd;
+  z-index: 1;
+}
+.m-v2 .m-hand button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 7px #ffc12c;
+  pointer-events: none;
+}
+.m-v2 .m-bar {
+  min-height: 44px;
+  max-width: min(93%, 1900px);
+  margin: 3px auto 0;
+  gap: 5px clamp(7px, 1.25cqw, 24px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.m-v2 .m-bar p {
+  color: #ffedc7;
+  margin: 0;
+  padding: 4px 1.1em;
+  border-radius: 100px;
+  font-size: clamp(13px, 1.33cqw, 22px);
+  line-height: 1.25;
+  background: linear-gradient(90deg, transparent, #042824da 16% 84%, transparent);
+  text-shadow: 0 2px 2px #00150c;
+}
+.m-v2 .m-bar .mj-rejected {
+  color: #ffc29f;
+}
+.m-v2 .m-bar p:where(:has(.mj-guide)) {
+  display: grid;
+  text-align: center;
+  padding-block: 3px;
+  border-radius: 12px;
+}
+.m-v2 .mj-guide {
+  color: #c2f8df;
+  font-size: clamp(12px, 1.12cqw, 18px);
+  line-height: 1.3;
+}
+.m-v2 .m-bar .moves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  gap: clamp(4px, 0.8cqw, 14px);
+}
+.m-v2 .m-bar .moves button {
+  --high: #35b085;
+  --mid: #067060;
+  --low: #06443c;
+  box-sizing: border-box;
+  height: clamp(44px, 6.45cqh, 70px);
+  min-height: 44px;
+  min-width: clamp(62px, 8.7cqw, 138px);
+  padding: 3px clamp(9px, 1.55cqw, 26px);
+  border: 1px solid #ffe09b;
+  border-radius: 99px;
+  font:
+    800 clamp(16px, 2.18cqw, 32px) / 1.08 "STKaiti",
+    "KaiTi",
+    var(--serif, serif);
+  color: #fff7db;
+  background: linear-gradient(var(--high), var(--mid) 54%, var(--low));
+  box-shadow:
+    inset 0 2px 2px #fff5c966,
+    inset 0 -3px 4px #00261f4d,
+    0 3px #112a25,
+    0 4px 7px #00191380;
+  text-shadow: 0 2px 1px #001c1d99;
+  white-space: normal;
+}
+.m-v2 .moves button[data-move="pass"] {
+  --high: #48c6ec;
+  --mid: #0875a6;
+  --low: #083a68;
+}
+.m-v2 .moves button:is([data-move="win"], [data-move="self"]) {
+  --high: #ec774e;
+  --mid: #bc2824;
+  --low: #741316;
+}
+.m-v2 .m-bar .moves button:is(:last-child:where(:not([data-move])), [aria-pressed="true"]) {
+  --high: #fff5bd;
+  --mid: #ffcf5e;
+  --low: #df8d25;
+  color: #612707;
+  text-shadow: 0 1px 1px #fff4c6;
+  border-color: #fff4aa;
+}
+.m-v2 .m-bar .moves button:disabled {
+  opacity: 0.65;
+}
+.m-v2 .m-bar .moves button:active:where(:enabled) {
+  translate: 0 1px;
+}
+
+/* 一组只对应一个原始动作，装饰牌不入按钮名称，也不接受点击。 */
+.m-v2 .m-bar .moves.m-choices {
+  width: auto;
+  max-width: 100%;
+}
+.m-v2 .mj-run {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+/* 预览与同组按钮一起换行，不能压窄外框后盖住旁边的过、碰、杠。 */
+.m-v2 .moves:not(.mj-many) .mj-run {
+  flex: none;
+  min-width: min-content;
+}
+.m-v2[data-stage="response"]:where(:not(.m-sichuan))
+  .moves:where(:not(.mj-many))
+  > button:last-child {
+  min-width: 4.5em;
+}
+.m-v2 .mj-run-art {
+  --mj-drop: 0.6px;
+  position: absolute;
+  inset: 3px 1px auto;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.m-v2 .mj-run-art .tile {
+  width: clamp(17px, 2.5cqw, 29px);
+}
+.m-v2 .mj-run-art .mj-incoming {
+  outline: 2px solid #ffcb46;
+  box-shadow: 0 0 7px #ffd52f;
+}
+.m-v2 .m-bar .moves button.m-chi {
+  display: block;
+  width: 100%;
+  background: linear-gradient(165deg, #175748, #042f2c);
+  color: #fff2c2;
+  border-radius: 13px;
+  text-shadow: 0 1px 1px #002a23;
+  padding: 2px 6px;
+  font: 700 clamp(12px, 1.17cqw, 17px) / 1.1 var(--serif, serif);
+  white-space: pre-line;
+}
+.m-v2 .m-bar .mj-run:has(.mj-run-art) .m-chi {
+  min-width: clamp(78px, 10.2cqw, 145px);
+  height: clamp(62px, 8.6cqw, 88px);
+  padding-top: clamp(30px, 4.1cqw, 47px);
+}
+.m-v2 .m-bar .moves .m-chi[aria-pressed="true"] {
+  color: #fff4b6;
+  border-color: #fff5a2;
+  box-shadow:
+    inset 0 0 0 2px #e8a536,
+    0 0 10px #ffb228;
+}
+.m-v2 .m-bar .m-choices > button:last-child {
+  min-width: 8em;
+  max-width: clamp(112px, 15cqw, 208px);
+  font-size: clamp(12px, 1.4cqw, 20px);
+  padding-inline: 6px;
+  white-space: pre-line;
+}
+.m-v2 .m-bar:has(.mj-many) {
+  max-width: 100%;
+  gap: 3px;
+}
+.m-v2 .m-bar .moves.mj-many {
+  display: grid;
+  width: min(100%, 1220px);
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 4px;
+  max-height: max(146px, 31cqh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  box-sizing: border-box;
+}
+.m-v2 .m-bar .moves.mj-many button {
+  padding: 1px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: clamp(12px, 1.12cqw, 15px);
+  line-height: 1.13;
+  border-radius: 10px;
+}
+.m-v2 .m-bar .moves.mj-many > button:last-child {
+  grid-column: span 2;
+  max-width: none;
+}
+.m-v2 .m-exchange,
+.m-v2 .m-exchange:not([open]) {
+  position: absolute;
+  inset: 5px auto auto var(--mj-edge);
+  z-index: 7;
+  padding: 0;
+  border: 1px solid #dbbb7caa;
+  border-radius: 14px;
+  background: #123933;
+  color: #ffe3a1;
+  font-size: 12px;
+}
+.m-v2 .m-exchange summary {
+  line-height: 28px;
+}
+.m-v2 .m-exchange p {
+  margin: 0 8px 6px;
+  color: #fbf7da;
+}
+.m-v2 .m-exchange[open] {
+  z-index: 13;
+}
+.m-v2 .m-exchange[open] summary {
+  text-decoration: underline;
+}
+
+/* 记牌器沿桌沿留出专用空间，面板出现时手牌与操作区保持原位。 */
+.m-v2 .v-tools .v-counter {
+  --v-counter-top: 52px;
+  right: 0;
+  left: auto;
+  transform: none;
+  max-width: 100%;
+  padding: 8px;
+}
+.m-v2:has(.v-counter) .m-river {
+  width: calc(100% - 305px);
+  margin-left: 0;
+}
+.m-v2 .mj-count {
+  --mj-drop: 1px;
+  text-align: center;
+  width: min(265px, calc(100cqw - 34px));
+}
+.m-v2 .mj-count h3,
+.m-v2 .mj-count p {
+  margin: 0;
+  font-size: 14px;
+}
+.m-v2 .mj-count p {
+  color: #f1deb9;
+  font-size: 12px;
+}
+.m-v2 .mj-count-row {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 2px;
+  margin-top: 5px;
+}
+.m-v2 .mj-count-row b {
+  display: block;
+  padding-top: 3px;
+  line-height: 1.1;
+}
+.m-v2 .mj-tabs {
+  display: none;
+}
+.m-v2 .mj-tabs button[aria-pressed="true"] {
+  background: #edce92;
+  color: #2b2a1a;
+}
+@container mj (max-width: 1120px) or (max-height: 540px) {
+  .m-v2 .mj-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    justify-content: center;
+    margin-top: 3px;
+  }
+  .m-v2 .mj-count-row:not(.chosen) {
+    display: none;
+  }
+  .m-v2 .mj-count h3,
+  .m-v2 .mj-count p {
+    display: inline-block;
+    margin: 0 4px;
+  }
+}
+@container mj (max-width: 599px) {
+  .m-v2:has(.v-counter) .m-river {
+    width: 100%;
+    margin-top: 195px;
+  }
+  .m-v2 .v-tools .v-counter {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+}
+
+@container mj (min-width: 600px) and (min-aspect-ratio: 6 / 5) {
+  .m-v2 .m-bar:not(:has(.mj-many)) {
+    padding-left: 16%;
+    max-width: 94%;
+    box-sizing: border-box;
+  }
+  .m-v2 .m-bar:not(:has(.mj-many)) p {
+    margin-right: auto;
+  }
+  .m-v2 .m-bar:not(:has(.moves)) p {
+    margin-inline: auto;
+    translate: -8cqw 0;
+  }
+  .m-v2 .m-bar:has(.m-choices) {
+    padding-left: 0;
+  }
+  .m-v2 .m-bar:has(.m-choices) .moves {
+    margin-left: auto;
+  }
+}
+@container mj (max-height: 455px) {
+  .m-v2 .m-bar {
+    max-width: 98%;
+    margin-top: 1px;
+    gap: 2px 5px;
+  }
+  .m-v2 .m-bar p {
+    padding: 1px 8px;
+    font-size: 12px;
+  }
+  .m-v2 .m-bar .moves button {
+    padding-inline: 9px;
+    min-width: 55px;
+  }
+  .m-v2 .m-bar .moves.mj-many {
+    grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+    gap: 3px;
+  }
+  .m-v2 .m-bar .moves.mj-many button {
+    padding-inline: 1px;
+    font-size: 12px;
+  }
+  .m-v2 .m-exchange summary {
+    max-width: 110px;
+    line-height: 14px;
+    padding: 8px 4px;
+  }
+}
+@container felt (max-width: 800px) {
+  .m-v2 .mj-profile {
+    --v-avatar-size: clamp(26px, 4.7cqw, 36px);
+  }
+  .m-v2 .mj-profile .v-seat-button {
+    gap: 4px;
+    padding: 2px 5px 2px 2px;
+  }
+  .m-v2 .mj-profile .v-seat-copy {
+    font-size: 11px;
+  }
+  .m-v2 .mj-profile .v-caption {
+    gap: 1px;
+    font-size: 10px;
+  }
+  .m-v2 .mj-profile small {
+    font-size: 10px;
+    padding-inline: 3px;
+  }
+}
+@container mj (max-width: 599px) or (max-aspect-ratio: 1 / 1) {
+  .m-v2 .m-hand {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    max-width: clamp(260px, 54cqh, 440px);
+    gap: clamp(16px, 5.7cqw, 28px) 1px;
+    padding-top: clamp(16px, 5.7cqw, 28px);
+  }
+  .m-v2[data-stage="exchange"] .m-hand {
+    padding-top: clamp(20px, 7cqw, 32px);
+  }
+  .m-v2 .m-hand button {
+    width: 100%;
+    min-width: 0;
+  }
+  .m-v2 .m-hand :is(.mj-drawn, .mj-missing-start) {
+    margin-left: 4px;
+    width: calc(100% - 4px);
+  }
+  .m-v2 .m-bar {
+    max-width: 100%;
+    margin-top: 3px;
+    gap: 3px;
+  }
+  .m-v2 .m-bar p {
+    padding: 1px 7px;
+    font-size: 12px;
+  }
+  .m-v2 .m-bar .moves button {
+    padding-inline: 6px;
+    font-size: 14px;
+    min-width: 44px;
+  }
+  .m-v2 .m-bar .moves.mj-many {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .m-v2 .m-bar .moves.mj-many button {
+    font-size: 11px;
+    padding: 0;
+    letter-spacing: 0;
+  }
+  .m-v2 .m-exchange summary {
+    max-width: 85px;
+    line-height: 14px;
+    padding: 8px 3px;
+  }
+}
+/* 两三种吃法占同一行，其他响应及确认在下一行，切换吃法时不移位。 */
+@container mj (max-width: 539px) or (max-aspect-ratio: 1 / 1) {
+  .m-v2 .m-bar .moves.m-choices:has(.mj-run-art) {
+    width: min(100%, 410px);
+    gap: 4px;
+  }
+  .m-v2 .moves:has(.mj-run-art) .mj-run {
+    flex-basis: calc((100% + 4px) / var(--mj-runs) - 4px);
+  }
+  .m-v2 .m-bar:has(.m-choices) p:has(.mj-guide) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 1em;
+  }
+}
+/* 短横屏仍能放下十四张牌，保留桌心倒计时的纵向空间。 */
+@container mj (min-width: 540px) and (max-width: 599px) and (min-aspect-ratio: 6 / 5) {
+  .m-v2:not(.m-sichuan) .m-hand {
+    display: flex;
+    max-width: none;
+    padding-top: calc(var(--mj-face) * 0.26 + 5px);
+  }
+  .m-v2:not(.m-sichuan) .m-hand button {
+    width: var(--mj-face);
+    min-width: 30px;
+  }
+}
+@container felt (max-width: 575px) {
+  .m-v2 .mj-profile {
+    max-width: 28%;
+    --v-avatar-size: 26px;
+  }
+  .m-v2 .mj-pos-2 .mj-profile {
+    top: 1px;
+    right: 50%;
+    translate: 50% 0;
+  }
+  .m-v2 .mj-pos-3 .mj-profile,
+  .m-v2 .mj-pos-1 .mj-profile {
+    top: 32%;
+  }
+  .m-v2 .mj-edge-row {
+    --unit: min(3.8cqw, 5cqh);
+  }
+  .m-v2 .mj-pos-2 .mj-edge-row {
+    top: 52px;
+  }
+  .m-v2 .mj-pos-2 .mj-wall {
+    top: calc(57px + 6cqw);
+  }
+  .m-v2 .mj-pos-3 {
+    --edge-x: 4%;
+    --wall-x: 12%;
+    --river-x: 23%;
+    --lean: -2deg;
+  }
+  .m-v2 .mj-pos-1 {
+    --edge-x: 96%;
+    --wall-x: 88%;
+    --river-x: 77%;
+    --lean: 2deg;
+  }
+  .m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-edge-row,
+  .m-v2 .mj-plane :is(.mj-pos-1, .mj-pos-3) .mj-wall {
+    top: 65%;
+    --unit: min(3.1cqw, 3.25cqh);
+  }
+  .m-v2 :is(.mj-pos-1, .mj-pos-3) .mj-river-grid {
+    top: 59%;
+    --d: min(3.8cqw, 4.1cqh, calc(11cqw / var(--mj-rows)));
+  }
+  .m-v2 .mj-pos-2 .mj-river-grid {
+    bottom: 59%;
+    --d: min(3.9cqw, calc(9cqh / var(--mj-rows)));
+  }
+  .m-v2 .mj-pos-0 .mj-river-grid {
+    top: 70%;
+    --d: min(3.9cqw, calc(10.5cqh / var(--mj-rows)));
+  }
+  .m-v2 .mj-pos-0 .mj-edge-row {
+    left: 60%;
+    --unit: min(3.3cqw, 5cqh);
+  }
+  .m-table.m-v2 .m-river .m-tray {
+    top: 54%;
+  }
+  .m-v2 .mj-dial {
+    width: clamp(58px, min(25cqw, 24cqh), 92px);
+    aspect-ratio: 1.28;
+  }
+  .m-v2 .mj-dial time {
+    font-size: clamp(12px, 4.2cqw, 20px);
+  }
+  .m-v2 .mj-dial b {
+    font-size: 10px;
+  }
+}
+@container felt (max-height: 180px) {
+  .m-v2 .mj-profile {
+    --v-avatar-size: 24px;
+  }
+  .m-v2 .mj-pos-2 .mj-profile {
+    right: 66%;
+    left: auto;
+    top: 0;
+    translate: 0 0;
+  }
+  .m-v2 .mj-pos-0 .mj-profile {
+    bottom: 0;
+    left: 1%;
+  }
+  .m-v2 .mj-pos-3 .mj-profile,
+  .m-v2 .mj-pos-1 .mj-profile {
+    top: 50%;
+  }
+  .m-v2 .mj-pos-2 .mj-edge-row {
+    top: 1%;
+  }
+  .m-v2 .mj-pos-2 .mj-wall {
+    top: 15%;
+  }
+  .m-v2 .mj-dial {
+    width: 62px;
+    aspect-ratio: 1.3;
+  }
+  .m-v2 .mj-dial b {
+    font-size: 9px;
+  }
+  .m-v2 .mj-dial time {
+    font-size: 13px;
+  }
+  .m-v2 .mj-pos-2 .mj-river-grid {
+    bottom: 69%;
+  }
+  .m-v2 .mj-pos-0 .mj-river-grid {
+    top: 78%;
+    --d: min(3.9cqw, calc(8.3cqh / var(--mj-rows)));
+  }
+}
+@container felt (max-height: 180px) and (max-width: 575px) {
+  .m-v2 .mj-pos-2 .mj-profile {
+    right: 1%;
+    bottom: 0;
+    top: auto;
+  }
+  .m-v2 .mj-pos-1 .mj-profile,
+  .m-v2 .mj-pos-3 .mj-profile {
+    top: 1%;
+    translate: none;
+  }
+  .m-v2 .mj-pos-0 .mj-edge-row {
+    left: 50%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .m-v2:not(:has(.v-tools[data-reduced="true"])) .m-hand button {
+    transition:
+      transform 0.15s ease-out,
+      box-shadow 0.15s ease-out;
+  }
+  .m-v2.mj-fresh:not(:has(.v-tools[data-reduced="true"])) .mj-drawn .tile {
+    animation: mj-draw 0.26s ease-out;
+  }
+  .m-v2.mj-fresh:not(:has(.v-tools[data-reduced="true"])) .mj-latest .tile {
+    animation: mj-land 0.28s ease-out;
+  }
+}
+@keyframes mj-draw {
+  from {
+    transform: translateY(-15%) rotate(3deg);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes mj-land {
+  from {
+    transform: translateY(20%) scale(1.1);
+  }
+  to {
+    transform: none;
+  }
+}

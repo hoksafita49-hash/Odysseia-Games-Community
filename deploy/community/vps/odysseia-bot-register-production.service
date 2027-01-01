@@ -1,0 +1,17 @@
+[Unit]
+Description=Odysseia 正式服指令注册
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/odysseia/production/current
+LoadCredential=deployment:%h/odysseia/production/config/deployment.json
+LoadCredential=botToken:%h/.config/odysseia/botToken
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_USE_ENV_PROXY
+ExecStart=%h/odysseia/bin/node --no-global-search-paths apps/bot/friend-linux.mjs --register
+NoNewPrivileges=yes
+LimitCORE=0
+UMask=0077
+TimeoutStartSec=45s
+StandardOutput=journal
+StandardError=null
+SyslogIdentifier=odysseia-bot-register-production

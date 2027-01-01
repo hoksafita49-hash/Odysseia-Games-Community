@@ -1,0 +1,15 @@
+{
+  "name": "@odysseia/bluff-deck",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./dist/index.js",
+    "./fog-harbor": "./dist/fog-harbor.js"
+  },
+  "dependencies": {
+    "@odysseia/game-sdk": "workspace:*",
+    "@odysseia/core": "workspace:*"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": [
+    "packages/*/test/**/*.ts",
+    "apps/*/test/**/*.ts",
+    "tests/**/*.ts",
+    "scripts/**/*.ts",
+    "*.config.ts",
+    "*.test.ts",
+    "scripts/**/*.mts",
+    "tests/**/*.mts",
+    "games/*/test/**/*.ts",
+    "games/*/test/**/*.mts"
+  ],
+  "exclude": ["apps/web", "packages/ui", "**/dist", "**/node_modules"]
+}

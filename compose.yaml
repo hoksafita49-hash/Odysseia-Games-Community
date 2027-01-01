@@ -1,0 +1,57 @@
+name: odysseia-foundation
+x-postgres: &pg
+  image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+  environment: &pg-env
+    POSTGRES_USER: odysseia
+    POSTGRES_PASSWORD: ${LOCAL_PG_PASSWORD:?请先生成本地数据库口令}
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odysseia -d $$POSTGRES_DB"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+x-redis: &cache
+  image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  environment:
+    REDISCLI_AUTH: ${LOCAL_REDIS_PASSWORD:?请先生成本地缓存口令}
+  tmpfs: ["/usr/local/lib/redis/modules:ro"]
+  command:
+    [
+      "sh",
+      "-ec",
+      'exec docker-entrypoint.sh redis-server --requirepass "$$REDISCLI_AUTH" --maxmemory 128mb --maxmemory-policy noeviction',
+    ]
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+services:
+  postgres:
+    <<: *pg
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: odysseia_dev
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pg-data:/var/lib/postgresql"]
+  redis:
+    <<: *cache
+    ports: ["127.0.0.1:56379:6379"]
+    volumes: ["redis-data:/data"]
+  postgres-test:
+    <<: *pg
+    profiles: [test]
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: odysseia_test
+    ports: ["127.0.0.1:${LOCAL_TEST_PG_PORT:-55433}:5432"]
+    volumes: ["pg-test:/var/lib/postgresql"]
+  redis-test:
+    <<: *cache
+    profiles: [test]
+    ports: ["127.0.0.1:${LOCAL_TEST_REDIS_PORT:-56380}:6379"]
+    volumes: ["redis-test:/data"]
+volumes:
+  pg-data:
+  redis-data:
+  pg-test:
+  redis-test:
