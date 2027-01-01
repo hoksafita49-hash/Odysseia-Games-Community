@@ -509,12 +509,13 @@ const blackCorner =
 
 const revealCorner = redCorner.replace("g5f7", "g5e6 i2i1 e6d8 i1i0 d8f7");
 
-it("挂角马实走将死，末着同时腾开车线和照面线也能从上帧复核", () => {
-  for (const [line, winner, from, to, king, rook, exit, general, gate, ply] of [
-    [redCorner, red, "g5", "f7", "e9", "b8", "e8", "d0", "d9", 31],
-    [blackCorner, black, "c4", "d2", "e0", "h1", "e1", "f9", "f0", 32],
-    [revealCorner, red, "d8", "f7", "e9", "b8", "e8", "d0", "d9", 35],
-  ] as const) {
+// 三份独立棋谱分别从初盘实走、复核双席及恢复，单例沿用默认时限。
+for (const [line, winner, from, to, king, rook, exit, general, gate, ply] of [
+  [redCorner, red, "g5", "f7", "e9", "b8", "e8", "d0", "d9", 31],
+  [blackCorner, black, "c4", "d2", "e0", "h1", "e1", "f9", "f0", 32],
+  [revealCorner, red, "d8", "f7", "e9", "b8", "e8", "d0", "d9", 35],
+] as const) {
+  it(`挂角马实走将死，第 ${ply} 手 ${from} 至 ${to}，从上帧复核车线和照面线`, () => {
     const { before, state } = replay(line);
     const points = { from, to, king, rook, exit, general, gate, ply };
     const mate = { kind: "x.corner", ...points };
@@ -546,8 +547,8 @@ it("挂角马实走将死，末着同时腾开车线和照面线也能从上帧�
       expect(readXiangqiMate(null, finished)).toBeNull();
       expect(readXiangqiMate(finished, finished)).toBeNull();
     }
-  }
-});
+  });
+}
 
 it("挂角马将军后宫心或侧门能走，仅有的一着确能解将，双席不播", () => {
   for (const [line, defender, from, to] of [
