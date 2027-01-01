@@ -45,7 +45,7 @@ play.example.org {
 
 ## 4. 启动
 
-以下命令会使用你设置的 Discord 应用。`register` 只在指定服务器注册或核对两个指令，`up` 启动一个 API 写入者、一个 Bot 与一个网页入口，逐一等待就绪。没有你的应用和服务器权限时请停在上一步。
+以下命令会使用你设置的 Discord 应用。`register` 只在指定服务器注册或核对[四组指令](DISCORD.md#3-只注册目标服务器指令)，`up` 启动一个 API 写入者、一个 Bot 与一个网页入口，逐一等待就绪。没有你的应用和服务器权限时请停在上一步。
 
 ```sh
 node deploy/selfhost/manage.mjs register
@@ -66,7 +66,7 @@ node deploy/selfhost/manage.mjs backup
 | --- | --- |
 | 配置被拒绝 | 核实 ID 是字符串，角色不重叠，`origin` 无结尾斜杠，`sourceUrl` 只含一个版本占位，文件仅当前用户可读写 |
 | 无法构建 | 检查 Git 工作树、冻结锁、Node 版本、Docker 的镜像拉取与磁盘。不要在源码树中存放临时配置 |
-| Bot 不就绪 | 先确认已安装应用，核对 Bot Token 对应的应用与两项服务器指令。有同名未知指令时先调查归属，不能批量覆盖 |
+| Bot 不就绪 | 先确认已安装应用，核对 Bot Token 对应的应用与四组服务器指令。有同名未知指令时先调查归属，不能批量覆盖 |
 | 登录返回错误站点 | 核对 Discord 的 Redirect URI、`origin`、反向代理 Host 和镜像记录。不要用转发参数临时切站 |
 | 登录成功但不能入桌 | 核对服务器、玩家角色、授权和排除区域、父子关系及实际频道访问权 |
 | 能看页面但无法联机 | 核对 `/socket.io/` 使用 WebSocket，代理透传 Upgrade，未被缓存或超时。不要公开内部健康端口 |

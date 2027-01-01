@@ -49,6 +49,7 @@ const digest = (reply) =>
   createHash("sha256").update(new URL(reply.link).hash.slice("#locator=".length)).digest("hex");
 
 async function fixture({ factory } = seven) {
+  const closed = new Set();
   const players = actors.map((_, i) => ({ id: randomUUID(), displayName: `合成席${i}` }));
   const store = entryMemory(clock, async (actor) => players[actors.indexOf(actor)]?.id ?? null);
   const entryFor = (catalog) =>
@@ -58,6 +59,7 @@ async function fixture({ factory } = seven) {
       origin: "https://test.invalid",
       guildId: area.guildId,
       now: clock,
+      tableGamesFor: () => directory.games.filter((game) => !closed.has(game)),
       allowed: (channel) => channel === area.channelId,
     });
   const entry = entryFor("seven");
@@ -107,7 +109,7 @@ async function fixture({ factory } = seven) {
     assert.equal(ticket.game, reply.game);
     assert(await directory.claim(players[i], ticket, () => entry.valid(ticket, actors[i])));
   }
-  async function ready(i) {
+  async function ready(i, disabled = false) {
     const { roomId, gameId, readyEpoch } = view(i);
     const result = await rooms.command(
       players[i],
@@ -121,11 +123,58 @@ async function fixture({ factory } = seven) {
       },
       Object.assign(() => true, { mayStart: entry.startGuard() }),
     );
-    assert(result.ok, result.code);
+    if (disabled) assert.equal(result.code, "ROOM_UNAVAILABLE");
+    else assert(result.ok, result.code);
   }
-  return { call, entry, entryFor, directory, view, events, claim, ready, owner: players[0].id };
+  const close = (...games) => {
+    for (const game of games) closed.add(game);
+  };
+  return {
+    call,
+    entry,
+    entryFor,
+    directory,
+    view,
+    events,
+    claim,
+    ready,
+    close,
+    owner: players[0].id,
+  };
 }
 
+test("七款按区域过滤菜单，关闭烽火三国只清本款五八人招募，保留象棋与私人桌", async () => {
+  const t = await fixture();
+  for (const [i, game] of ["fh5", "fh8", "x1"].entries()) {
+    const created = await t.call("create", i, { game, recruit: true });
+    assert.equal(created.status, "ok");
+    assert(t.directory.hostAccount(created.teamId));
+  }
+  const original = await t.call("create", 3, { game: "fh8" });
+  assert.equal(original.status, "ok");
+  t.close("fh5", "fh8");
+  for (const op of ["panel", "publish", "browse", "watchList"]) {
+    const reply = await t.call(op, 5, {});
+    assert.equal(reply.status, "ok");
+    assert.deepEqual(
+      reply.games,
+      t.directory.games.filter((g) => g !== "fh5" && g !== "fh8"),
+    );
+  }
+  for (const game of ["fh5", "fh8"]) {
+    for (const op of ["create", "quick", "friends"])
+      assert.equal((await t.call(op, 5, { game })).status, "forbidden");
+  }
+  assert.equal((await t.call("releaseClosed", 6, { game: "fh5" })).released, 2);
+  assert.equal((await t.call("releaseClosed", 6, { game: "fh8" })).released, 0);
+  for (const i of [0, 1]) assert.equal((await t.call("mine", i)).status, "no_room");
+  assert.equal((await t.call("mine", 2)).game, "x1");
+  assert.equal((await t.call("mine", 3)).teamId, original.teamId);
+  assert.equal(
+    (await t.call("teamDisband", 3, { game: "fh8", teamId: original.teamId })).status,
+    "ok",
+  );
+});
 test("开通由服务端目录决定，旧目录、请求自报和残缺装配均不放行", async () => {
   for (const [catalog, assemble, old] of [
     ["four", assembleFour, "x1"],
@@ -162,6 +211,27 @@ for (const [game, other, size] of [
   ["fh5", "fh8", 5],
   ["fh8", "fh5", 8],
 ]) {
+  test(`${game} 关闭后不得准备或加人，仍可主动离开原私人桌`, async () => {
+    const t = await fixture();
+    const team = await t.call("inviteMany", 0, { game, targetIds: [actors[1]] });
+    const { teamId } = team;
+    const joined = await t.call("join", 1, {
+      game,
+      teamId,
+      inviteId: team.invitations[0].inviteId,
+    });
+    await t.claim(0, team);
+    await t.claim(1, joined);
+    t.close("fh5", "fh8");
+    await t.ready(0, true);
+    assert.equal(
+      (await t.call("inviteMany", 0, { game, teamId, targetIds: [actors[2]] })).status,
+      "forbidden",
+    );
+    assert.equal((await t.call("teamLeave", 1, { game, teamId })).status, "ok");
+    assert.equal(t.view(1), null);
+    assert.equal(t.view(0).members.length, 1);
+  });
   test(`${game} 定向留位、退邀后公开抢末席、个人链接入席和满桌准备`, async () => {
     const t = await fixture();
     const menu = await t.call("friends", 0, { game });
@@ -227,6 +297,13 @@ for (const [game, other, size] of [
     assert(started.gameId && started.frame.game === game);
     assert(members.every((i) => t.view(i).gameId === started.gameId));
     assert.equal(t.events.filter((e) => e.gameId).length, 1);
+    t.close("fh5", "fh8");
+    assert.equal((await t.call("releaseClosed", 9, { game: "fh5" })).released, 0);
+    assert.equal((await t.call("teamDisband", 0, { teamId, game })).status, "occupied");
+    assert.equal((await t.call("teamLeave", 1, { teamId, game })).status, "occupied");
+    assert.equal((await t.call("dismissRecruitment", 9, {})).released, 0);
+    assert.equal((await t.call("mine", 0)).teamId, teamId);
+    assert(members.every((i) => t.view(i).gameId === started.gameId));
   });
 }
 

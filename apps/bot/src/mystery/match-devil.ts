@@ -1,4 +1,5 @@
 import { button, finish, type Match, type Random, rival, shuffled, stats } from "./match-state.js";
+import { defaultParameters } from "./parameters.js";
 import type { DevilItem, PlayerStats } from "./records.js";
 
 const names = {
@@ -117,7 +118,7 @@ function draw(m: Match, d: Devil, now: number, event: string) {
     `剩余 ${d.shells.length} 发 · ${count}${d.saw ? " · 已装手锯" : ""}`,
     `<@${d.turn}> 行动，超时将对对方开火。`,
   ].join("\n");
-  m.deadline = now + 60000;
+  m.deadline = now + 1000 * (m.parameters ?? defaultParameters).devilTurn;
   m.buttons = [];
   button(m, "self", "对自己开火");
   button(m, "opponent", "对对方开火");

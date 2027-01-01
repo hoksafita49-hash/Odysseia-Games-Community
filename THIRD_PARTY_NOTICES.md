@@ -23,6 +23,8 @@
 
 ## 游戏实现与素材
 
+Discord 小游戏的玩法、默认参数和统计设计参考 [ESSEX-CV9/ManageBot 的 mystery 模块](https://github.com/ESSEX-CV9/ManageBot/tree/05774f8905afd39150aa45d09762522e782b255c/src/modules/mystery)，参考版本为 `05774f8905afd39150aa45d09762522e782b255c`，见[上游 GNU AGPL v3 许可原文](https://github.com/ESSEX-CV9/ManageBot/blob/05774f8905afd39150aa45d09762522e782b255c/LICENSE)。本项目在 [apps/bot/src/mystery](apps/bot/src/mystery/) 以 TypeScript 独立实现规则、交互与状态保存，接入本项目的 Bot 和区域授权系统。运行时无需安装上游 Bot。
+
 六款游戏的规则入口位于[象棋](games/xiangqi/src/board.ts)、[斗地主](games/doudizhu/src/plays.ts)、[两种麻将的共享规则](games/mahjong/src/core/shapes.ts)、[炸弹猫](games/bomb-party/src/round.ts)和[骗子酒馆](games/bluff-deck/src/fog-harbor.ts)。这些引擎的源码导入仅指向本地模块、工作区公共包及 Node.js 内置模块。本版未发现独立第三方棋类或牌型引擎依赖。导入关系和源码注释不能证明所有算法实现、文案或贡献的权属。引入外部实现时请记录具体文件、版本、作者、修改和许可。
 
 57 份图标文件对应 [lucide-static 0.468.0](https://registry.npmjs.org/lucide-static/0.468.0)，其中包含源自 Feather 的部分。两处目录均保留了原声明。

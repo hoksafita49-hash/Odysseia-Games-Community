@@ -234,8 +234,14 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
   expect(f.calls.map((c) => c.method)).toEqual(["GET"]);
   await bot.register();
   const original = f.commands[0];
-  expect(f.commands.map((c) => c.name)).toEqual(["公告", "桌游", "游戏管理","神秘小游戏","游戏设置"]);
-  expect(JSON.stringify(f.commands.slice(0,3))).not.toMatch(/签到|排行榜|金币|个人中心/);
+  expect(f.commands.map((c) => c.name)).toEqual([
+    "公告",
+    "桌游",
+    "游戏管理",
+    "神秘小游戏",
+    "游戏设置",
+  ]);
+  expect(JSON.stringify(f.commands.slice(0, 3))).not.toMatch(/签到|排行榜|金币|个人中心/);
   await bot.register();
   const [playerCmd, admin] = f.commands.slice(1);
   if (!playerCmd || !admin) throw Error();

@@ -467,8 +467,8 @@ export function friendEntry({
           return false;
         if (
           selected &&
-          String(selected) !== game &&
-          !(String(selected).startsWith("fh") && game.startsWith("fh"))
+          selected !== game &&
+          !((selected === "fh5" || selected === "fh8") && (game === "fh5" || game === "fh8"))
         )
           return false;
         return (
@@ -519,7 +519,14 @@ export function friendEntry({
       op === "admin"
         ? directory.games
         : availableGames({ guildId, channelId, ...(parentId ? { parentId } : {}) }, directory);
-    if (selected && !open.includes(selected) && op !== "closeWatch")
+    // 关闭单款不妨碍原席退出、房主解散等待桌或关闭观战，后续仍核实原桌、在局状态与房主权限。
+    if (
+      selected &&
+      !open.includes(selected) &&
+      op !== "closeWatch" &&
+      op !== "teamLeave" &&
+      op !== "teamDisband"
+    )
       return { ...denied, games: open };
     if (
       (op === "create" && !selected) ||

@@ -75,7 +75,8 @@ export function sevenFriendPorts(): BotPorts<FriendResult> {
 }
 
 function roomPorts(released: typeof friendGames): BotPorts<FriendResult> {
-  const { guildId, applicationId, origin, panelDirectory, areas, tableAllowed, entryRevision } = privatePolicy();
+  const { guildId, applicationId, origin, panelDirectory, areas, tableAllowed, entryRevision } =
+    privatePolicy();
   const socketPath = discordSocket();
   const callRoom = (input: RoomInput, signal: AbortSignal) => {
     if (input.guildId !== guildId || !allowsGuild(guildId))
@@ -90,7 +91,7 @@ function roomPorts(released: typeof friendGames): BotPorts<FriendResult> {
     guildId,
     applicationId,
     panelDirectory,
-    tableAreas:areas,
+    tableAreas: areas,
     recruitAllowed: tableAllowed,
     entryRevision,
     ...(banner ? { banner } : {}),

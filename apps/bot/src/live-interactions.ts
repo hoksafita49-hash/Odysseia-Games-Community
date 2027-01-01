@@ -1,10 +1,7 @@
-import {tableControls} from "./mystery/table.js";
-import {parseMystery} from "./mystery/commands.js";
-import {mystery} from "./mystery/runtime.js";
-import { authorization } from "./config/authorization.js";
 import { notice } from "./appearance.js";
 import { regionCommand } from "./area-interactions.js";
 import { areaAction } from "./area-panel.js";
+import { authorization } from "./config/authorization.js";
 import { isId } from "./config.js";
 import { deliverBatch, directArea, directInvite, directSwitch } from "./delivery.js";
 import { type Rest, record } from "./discord-rest.js";
@@ -14,6 +11,9 @@ import { invitationCleanup } from "./invitation-cleanup.js";
 import type { Authorization, BotPorts, ComponentData, Intent, Message } from "./live-types.js";
 import { decodeLobby, games, hasFenghuo, invitees, isFenghuo, matchesGame } from "./lobby.js";
 import { deferPrivate } from "./messages.js";
+import { parseMystery } from "./mystery/commands.js";
+import { mystery } from "./mystery/runtime.js";
+import { tableControls } from "./mystery/table.js";
 import { panelBinding } from "./panel-binding.js";
 import { postButton } from "./post-interactions.js";
 import { currentRoles, interactionArea, targetProof } from "./proof.js";
@@ -210,7 +210,20 @@ export function liveInteractions<Result>(
   const guard = createReplayGuard();
   const panels = panelBinding(ports.panelDirectory, app, guild, rest, ports.banner);
   const offers = recruitment(ports, rest, stop, track);
-  const mini=ports.tableAreas&&guild===authorization.guildId?mystery(ports.panelDirectory,app,authorization,ports.tableAreas,rest,stop,track,tableControls(ports,panels,offers,payload,stop),ports.enabledGames):undefined;
+  const mini =
+    ports.tableAreas && guild === authorization.guildId
+      ? mystery(
+          ports.panelDirectory,
+          app,
+          authorization,
+          ports.tableAreas,
+          rest,
+          stop,
+          track,
+          tableControls(ports, panels, offers, payload, stop),
+          ports.enabledGames,
+        )
+      : undefined;
   const invites = invitationCleanup(ports, rest, stop, track);
   const teams = teamPanels(ports, rest, stop, payload, track);
   if (ports.openWeb && track) track(ports.openWeb(rest, invites.publish, offers.update, stop));
@@ -262,11 +275,21 @@ export function liveInteractions<Result>(
     )
       return;
     // 其他指令（包括公告）不截取、不应答。禁止全局同名指令和私信冒充服内入口。
-    if(!direct&&member&&mini&&(
-      (event.type===2&&typeof data.name==="string"&&parseMystery(data)&&data.guild_id===guild&&isId(data.id)&&ids.get(data.name)===data.id)||
-      ((event.type===3||event.type===5)&&typeof data.custom_id==="string"&&/^(ms|mr|mn):/.test(data.custom_id))
-    )){
-      await mini({id,token,actor,channel,member,event,data});
+    if (
+      !direct &&
+      member &&
+      mini &&
+      ((event.type === 2 &&
+        typeof data.name === "string" &&
+        parseMystery(data) &&
+        data.guild_id === guild &&
+        isId(data.id) &&
+        ids.get(data.name) === data.id) ||
+        ((event.type === 3 || event.type === 5) &&
+          typeof data.custom_id === "string" &&
+          /^(ms|mr|mn):/.test(data.custom_id)))
+    ) {
+      await mini({ id, token, actor, channel, member, event, data });
       return;
     }
     let intent: Intent | undefined;
@@ -436,7 +459,12 @@ export function liveInteractions<Result>(
           signal,
           rest,
         );
-        if (post === "close" && response && "closedArea" in response && response.closedArea === channel)
+        if (
+          post === "close" &&
+          response &&
+          "closedArea" in response &&
+          response.closedArea === channel
+        )
           await mini?.close(channel, actor, id);
         return payload(response ?? notice("denied", denied), ports.origin);
       }

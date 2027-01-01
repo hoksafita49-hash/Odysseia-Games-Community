@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { accessArea, allowsGuild } from "../src/access.js";
 import { areaStore } from "../src/area-store.js";
-import { createFriendCards, type FriendResult } from "../src/cards.js";
+import { createFriendCards, type FriendResult, friendGames } from "../src/cards.js";
 import { MessageNotFound, type Rest } from "../src/discord-rest.js";
-import type { BotPorts } from "../src/live-types.js";
+import { payload } from "../src/live-interactions.js";
+import type { BotPorts, Message } from "../src/live-types.js";
 import { gameOpen, setGameOpen } from "../src/mystery/access.js";
 import { tablePolicy } from "../src/mystery/access-file.js";
 import { openStore } from "../src/mystery/store.js";
@@ -142,6 +143,56 @@ it("只删除本帖绑定的常驻面板，普通消息、其他应用、原消�
   response = new MessageNotFound();
   expect(await panel.remove("30")).toContain("移除");
   expect(rest.mock.calls.filter(([m]) => m === "DELETE")).toHaveLength(1);
+});
+it("新旧面板按本区目录选择桌游，烽火三国合并展示且两个规格同步开放", async () => {
+  const origin = "https://play.example.org";
+  const seven = [...friendGames, "fh5" as const, "fh8" as const];
+  let enabled = true;
+  const rows: Message[] = [];
+  const panels = {
+    publish: async (_channel: string, _nonce: string, body: Message) => {
+      rows.push(body);
+      return "已发布";
+    },
+    remove: vi.fn(async () => "已删除"),
+  };
+  const offers = { refreshArea: vi.fn(async () => {}) };
+  const ports: BotPorts<FriendResult> = {
+    applicationId: "10",
+    guildId: "20",
+    origin,
+    allowsGuild,
+    panelDirectory: dir,
+    ...createFriendCards(seven, origin),
+    game: {
+      request: async () => ({
+        status: "ok",
+        games: enabled ? seven : friendGames,
+        online: 0,
+        waiting: 0,
+        playing: 0,
+        ...(enabled ? {} : { restricted: ["fh5", "fh8"] }),
+      }),
+    },
+    authorize: () => false,
+    recruitAllowed: () => true,
+  };
+  const table = tableControls(ports, panels, offers, payload, new AbortController().signal);
+  const here = {
+    guildId: "20",
+    channelId: "30",
+    parentId: "31",
+    excluded: false,
+    tableAllowed: true,
+  };
+  for (const id of ["80", "81", "82"]) {
+    enabled = id !== "81";
+    expect(await table("51", id, here, "发布面板")).toBe("已发布");
+    const body = JSON.stringify(rows.at(-1));
+    expect(body).toContain('"custom_id":"og:1:game"');
+    expect(body).toContain('"value":"x1"');
+    expect(body.match(/"value":"fh"/g)?.length ?? 0).toBe(enabled ? 1 : 0);
+  }
 });
 it("按本区可用游戏发布，撤权后禁止发布，关闭与手动解散分开处理", async () => {
   const origin = "https://play.example.org";

@@ -4,7 +4,7 @@
 
 > 本项目为独立开发的社区多人游戏平台，与相关商业游戏及其发行商不存在官方关联或合作关系。
 
-[快速部署](docs/DEPLOY.md) · [六款游戏规则](docs/GAMES.md) · [开发环境](docs/DEVELOPMENT.md) · [参与贡献](CONTRIBUTING.md) · [AGPL-3.0-only](LICENSE)
+[快速部署](docs/DEPLOY.md) · [网页桌游规则](docs/GAMES.md) · [Discord 小游戏](docs/MYSTERY.md) · [开发环境](docs/DEVELOPMENT.md) · [参与贡献](CONTRIBUTING.md) · [AGPL-3.0-only](LICENSE)
 
 ![网页大厅，玩家可选择游戏、查看房间和邀请](docs/images/lobby-desktop.png)
 
@@ -33,7 +33,13 @@
 - 私人房邀请好友，公开房快速加入，混合房为好友留座并开放其他空位。网页和 Bot 共享房间状态。
 - 服务器判定动作与倒计时。切回页面、短暂断线和刷新后可以恢复原席，换设备接管需要本人确认。
 - 房主选择是否允许观战。旁观者只接收公开信息。房间聊天和互动随对局阶段切换权限。
-- 免费游戏支持原桌再开与换游戏。运行入口未开启金币、正式战绩或排行榜。
+- 网页桌游支持原桌再开与换游戏，保持免费，不开启金币、正式战绩或排行榜。
+
+## 直接在 Discord 玩
+
+用 `/桌游` 组队进入网页。想留在频道里玩时，用 `/神秘小游戏` 选择自刎归天、取名字好麻烦、死斗、恶魔轮盘或加压轮盘。多人小游戏通过临时招募卡和按钮操作，战绩和排行榜仅查询者可见。
+
+小游戏默认关闭。**参与可能触发本服真实禁言或修改昵称。** 开放前请先阅读[玩家规则与效果说明](docs/MYSTERY.md)及[Bot 权限清单](docs/DISCORD.md#2-按功能授予权限)。
 
 ## 独立部署
 
@@ -50,7 +56,7 @@ node deploy/selfhost/manage.mjs up
 node deploy/selfhost/manage.mjs status
 ```
 
-论坛帖子默认关闭，帖主可用 `/游戏 自助开启` 单独开放。管理组可[设置区域和发布常驻面板](docs/DISCORD.md#4-授权区域和发布面板)。游戏配置、密钥和备份不进入源码。部署修改版时，把 `sourceUrl` 指向你自己的完整对应源码，使用 `{revision}` 固定运行版本。
+论坛帖子和普通子区的创建者可用 `/游戏设置` 管理本区。管理组可用 `/游戏管理` [设置区域和发布桌游常驻面板](docs/DISCORD.md#4-授权区域和发布面板)。游戏配置、密钥和备份不进入源码。部署修改版时，把 `sourceUrl` 指向你自己的完整对应源码，使用 `{revision}` 固定运行版本。
 
 [配置字段](docs/CONFIG.md) · [数据库、备份与恢复](docs/DATABASE.md) · [更新和回滚](docs/OPERATIONS.md) · [主线保护](docs/GITHUB.md) · [发布流程](docs/RELEASE.md)
 
@@ -62,7 +68,7 @@ Vue 3 与 TypeScript 构建浏览器界面，Node.js 提供 HTTP、Socket.IO 与
 | --- | --- |
 | [apps/web](apps/web/) | 网页大厅、桌面和移动牌桌、重连与观战 |
 | [apps/server](apps/server/) | 登录、房间、对局、状态投影及实时通信 |
-| [apps/bot](apps/bot/) | Discord Gateway、指令、邀请和常驻面板 |
+| [apps/bot](apps/bot/) | Discord Gateway、指令、邀请、桌游面板和[小游戏](apps/bot/src/mystery/) |
 | [games](games/) | 六款游戏的规则引擎，两种麻将共享基础模块 |
 | [packages](packages/) | 协议、认证、数据库迁移、规则接口及公共工具 |
 | [deploy](deploy/) · [tests](tests/) | 独立部署、发布校验及联机回归 |

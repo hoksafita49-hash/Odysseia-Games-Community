@@ -215,7 +215,9 @@ it("指令只注册到授权服务器，常驻进程只读核对", async () => {
   try {
     await bot.register();
     expect(f.calls).toEqual(
-      ["GET","POST","POST","POST","POST"].map((method) => `${method} /applications/10/guilds/21/commands`),
+      ["GET", "POST", "POST", "POST", "POST"].map(
+        (method) => `${method} /applications/10/guilds/21/commands`,
+      ),
     );
     expect(connectGateway).not.toHaveBeenCalled();
     f.calls.length = 0;

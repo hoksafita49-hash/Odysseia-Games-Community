@@ -248,7 +248,9 @@ export function createCards(released: readonly Game[], origin?: string) {
               const restricted = id !== "fh" && data.restricted?.includes(id);
               return {
                 value: live ? id : `preview:${id}`,
-                label: live ? entry.label : `${entry.label} · ${restricted ? "本区未开放" : "开发中"}`,
+                label: live
+                  ? entry.label
+                  : `${entry.label} · ${restricted ? "本区未开放" : "开发中"}`,
                 description: `${entry.description}  ·  ${live && data.features?.includes("public") ? "免费私人房 / 公开房" : "免费私人房"}${live ? "" : restricted ? "  ·  仅查看说明" : "  ·  仅查看进度"}`,
                 emoji: entry.emoji,
               };

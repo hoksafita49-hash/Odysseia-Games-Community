@@ -1,4 +1,5 @@
 import { button, finish, type Match, type Random, shuffled, stats } from "./match-state.js";
+import { defaultParameters } from "./parameters.js";
 
 type Round = "live" | "dud";
 type Chamber = Round | "blank";
@@ -50,7 +51,16 @@ function wave(p: Pressure, random: Random) {
 function draw(m: Match, p: Pressure, now: number, event: string) {
   const id = p.turn;
   const tier = p.timeouts[id] ?? 0;
-  m.deadline = now + 1000 * (p.phase === "vote" ? 35 : tier === 0 ? 45 : tier === 1 ? 25 : 10);
+  const rules = m.parameters ?? defaultParameters;
+  const seconds =
+    p.phase === "vote"
+      ? rules.pressureVote
+      : tier === 0
+        ? rules.pressureTurn
+        : tier === 1
+          ? rules.pressureShort
+          : rules.pressureFast;
+  m.deadline = now + 1000 * seconds;
   m.buttons = [];
   m.text = [
     event,
@@ -99,7 +109,7 @@ export function startPressure(
     pool: [],
     wave: 0,
     initialDuds: 0,
-    stake: 180,
+    stake: 60 * (m.parameters ?? defaultParameters).pressureMute,
     charge: 0,
     debt: 0,
     target: null,
@@ -115,7 +125,12 @@ export function startPressure(
   }
   m.pressure = p;
   wave(p, random);
-  draw(m, p, now, "加压轮盘 · 每加压一发，禁言增加 30 秒。");
+  draw(
+    m,
+    p,
+    now,
+    `加压轮盘 · 每加压一发，禁言增加 ${(m.parameters ?? defaultParameters).pressureStep} 秒。`,
+  );
 }
 
 function settle(m: Match, p: Pressure, event: string, now: number) {
@@ -174,7 +189,7 @@ function choice(m: Match, p: Pressure, action: string, random: Random) {
   if (action === "load" && room(p)) {
     const count = room(p);
     spin(p, [...rounds(p), ...p.pool.splice(0, count)], random);
-    p.stake += 30 * count;
+    p.stake += (m.parameters ?? defaultParameters).pressureStep * count;
     s.loads = (s.loads ?? 0) + 1;
     s.bullets = (s.bullets ?? 0) + count;
     p.debt = p.charge >= 2 ? 2 : 0;
@@ -233,7 +248,9 @@ function shoot(m: Match, p: Pressure, unload: boolean, now: number, random: Rand
     m.effects = [{ user: id, kind: "mute", seconds }];
     eliminate(p);
     const extra = seconds - p.stake;
-    const penalty = `基础 180 秒 + 加压 ${(p.stake - 180) / 30} 发 × 30 秒${extra ? ` + 赎罪 ${extra} 秒` : ""}`;
+    const { pressureMute, pressureStep } = m.parameters ?? defaultParameters;
+    const base = 60 * pressureMute;
+    const penalty = `基础 ${base} 秒 + 加压 ${(p.stake - base) / pressureStep} 发 × ${pressureStep} 秒${extra ? ` + 赎罪 ${extra} 秒` : ""}`;
     return `${event}中弹出局，${penalty}，应禁言 ${seconds} 秒。`;
   }
   if (result === "dud") s.duds = (s.duds ?? 0) + 1;
@@ -279,7 +296,11 @@ export function stepPressure(m: Match, actor: string, action: string, now: numbe
   if (p.phase === "choice") event = choice(m, p, action, random);
   else if (action === "quit" && !p.redeemers[id] && !p.retaliator) {
     stats(m, id).quits = 1;
-    const seconds = Math.max(5, Math.ceil(p.stake / 60)) * 60;
+    const seconds =
+      Math.min(
+        60,
+        Math.max((m.parameters ?? defaultParameters).pressureClown, Math.ceil(p.stake / 60)),
+      ) * 60;
     p.cowards[id] = { seconds, until: now + 3_600_000 };
     m.effects = [{ user: id, kind: "clown", seconds: 3600 }];
     eliminate(p);

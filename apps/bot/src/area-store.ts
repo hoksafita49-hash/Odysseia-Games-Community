@@ -19,7 +19,7 @@ import {
   directRule,
 } from "./area-directory.js";
 import { isId } from "./config.js";
-import {tablePolicy} from "./mystery/access-file.js";
+import { tablePolicy } from "./mystery/access-file.js";
 
 export type AreaAction = Exclude<AreaOperation, "read">;
 type Entry = Omit<AccessInput, "areas">;
@@ -251,5 +251,14 @@ export function areaStore(directory: string, applicationId: string, guildId: str
         (area.kind === "thread" && directRule(rules, area.parentId) === "allow"),
     };
   }
-  return { read, authorize: check, update, manage, allowed, post, classifyText, tableAllowed:tablePolicy(directory,allowed,guildId) };
+  return {
+    read,
+    authorize: check,
+    update,
+    manage,
+    allowed,
+    post,
+    classifyText,
+    tableAllowed: tablePolicy(directory, allowed, guildId),
+  };
 }

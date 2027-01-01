@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { startDevil, stepDevil } from "./match-devil.js";
 import { startPressure, stepPressure } from "./match-pressure.js";
 import { button, finish, type Gesture, type Match, type Random, stats } from "./match-state.js";
+import { defaultParameters, isParameters, type Parameters } from "./parameters.js";
 
 export type { Match } from "./match-state.js";
 
@@ -11,7 +12,7 @@ const beats = { rock: "scissors", scissors: "paper", paper: "rock" };
 function drawDuel(m: Match, now: number, previous = "") {
   const round = (stats(m, m.players[0] ?? "").rounds ?? 0) + 1;
   m.text = `${previous}第 ${round} 轮 · 先得两分获胜，请秘密出拳。`;
-  m.deadline = now + 30000;
+  m.deadline = now + 1000 * (m.parameters ?? defaultParameters).duelTurn;
   m.buttons = [];
   for (const [id, name] of Object.entries(hands)) button(m, id, name);
 }
@@ -72,7 +73,9 @@ export function startMatch(
   now: number,
   redeemers: Record<string, number> = {},
   random: Random = randomInt,
+  parameters: Parameters = defaultParameters,
 ): Match {
+  if (!isParameters(parameters)) throw new Error("无效的多人游戏参数");
   if (
     (game === "pressure" ? players.length < 3 || players.length > 6 : players.length !== 2) ||
     new Set(players).size !== players.length ||
@@ -83,6 +86,7 @@ export function startMatch(
   const m: Match = {
     game,
     players: [...players],
+    parameters: { ...parameters },
     deadline: now,
     done: false,
     text: "",

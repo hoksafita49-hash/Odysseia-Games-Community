@@ -90,13 +90,16 @@ def validate_mystery(data):
     maps = {'rooms', 'locks', 'garbage', 'book'}
     lists = {'audit', 'recent', 'names'}
     fields = maps | lists | {'version', 'app', 'guild', 'nextCheck'}
-    need(isinstance(data, dict) and fields <= set(data) <= fields | {'mutes'}
+    need(isinstance(data, dict) and fields <= set(data) <= fields | {'mutes', 'parameters'}
          and type(data['version']) is int and data['version'] == 1
          and data['app'] == APP and data['guild'] == GUILD
          and type(data['nextCheck']) is int and 0 <= data['nextCheck'] < 2**53
          and all(isinstance(data[key], dict) for key in maps)
          and all(isinstance(data[key], list) for key in lists)
          and all(isinstance(value, str) for value in data['names']))
+    parameters = data.get('parameters', {})
+    need(isinstance(parameters, dict)
+         and all(type(n) is int and 0 < n < 2**53 for n in parameters.values()))
     mutes = data.get('mutes', {})
     need(isinstance(mutes, dict)
          and all(identifier(user) and isinstance(item, dict)

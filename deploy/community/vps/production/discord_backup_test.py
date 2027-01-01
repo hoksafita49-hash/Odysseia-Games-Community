@@ -119,6 +119,23 @@ class Archive(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     d.validate({name: invalid})
 
+    def test_parameters_and_pending_room_penalties(self):
+        for value in ([], None, {'duelTurn': 0}, {'devilMute': -1}, {'pressureTurn': 1.5},
+                      {'pressureTurn': True}, {'pressureStep': 2**53}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                d.validate({'mystery.json': json.dumps(dict(MYSTERY, parameters=value))})
+        pending = dict(id='demo', game='pressure', roomId='333', auto=False, segment=2,
+                       through=500, until=1000, check=750)
+        source = dict(MYSTERY, parameters={'duelTurn': 30, 'pressureStep': 15},
+                      rooms={'123': {'id': '333', 'game': 'pressure', 'pending': [pending]}},
+                      mutes={'200': pending})
+        data = json.dumps(source, separators=(',', ':'), ensure_ascii=False)
+        (self.source/'mystery.json').write_bytes(data.encode())
+        code, digest = self.cycle()
+        snapshot = d.drill(self.b, self.aes, '1001', code, digest, self.drills)
+        self.assertEqual(snapshot['mystery.json'], data)
+        self.assertFalse(list(self.drills.iterdir()))
+
     def test_game_snapshot_and_archive_size_bound(self):
         self.assertEqual(d.LIMIT, load('health').DISCORD_ARCHIVE_LIMIT)
         self.b.ARCHIVE_LIMIT = d.LIMIT

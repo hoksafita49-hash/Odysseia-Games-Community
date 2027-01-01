@@ -348,6 +348,21 @@ it("管理端解散仅清本区未开局公开招募，网页命令不可越权�
   expect(await t.bot(6, "dismissRecruitment")).toMatchObject({ status: "ok", released: 0 });
   expect(t.view(0).phase).toBe("finished");
 });
+it("关闭单款后私人等待桌可由本人离桌或房主解散，但不能继续招人", async () => {
+  const t = await fixture();
+  const roomId = await t.open(0, "d1");
+  await t.get(1);
+  await t.send(0, roomId, [await t.search(0, 1)]);
+  const inviteId = (await t.get(1)).inbox[0]?.inviteId;
+  await t.get(1, cmd("accept", { inviteId }));
+  t.closeGame("d1");
+  refused(await t.request(1, cmd("disband", { roomId })), "NOT_HOST");
+  expect((await t.bot(0, "publishRoom", { game: "d1", teamId: roomId })).status).toBe("forbidden");
+  await t.get(1, cmd("leave", { roomId }));
+  expect(t.seat(1)).toBeNull();
+  await t.get(0, cmd("disband", { roomId }));
+  expect(t.seat(0)).toBeNull();
+});
 it("关闭单款时重新核实父级范围和玩法，解除招募后可重新入座", async () => {
   const t = await fixture();
   await t.open(0, "m1", "public");

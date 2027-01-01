@@ -1,7 +1,7 @@
-import {mysteryCommand,settingsCommand,adminControls} from "./mystery/commands.js";
 import { isId } from "./config.js";
 import { BotConfigurationError, type Rest, record } from "./discord-rest.js";
 import type { Intent } from "./live-types.js";
+import { adminControls, mysteryCommand, settingsCommand } from "./mystery/commands.js";
 
 const definitions = [
   {
@@ -36,7 +36,10 @@ type Option = {
   type: number;
   name: string;
   description: string;
-  required?: boolean; min_value?:number;max_value?:number;
+  required?: boolean;
+  min_value?: number;
+  max_value?: number;
+  choices?: readonly { name: string; value: string }[];
   options?: readonly Option[];
 };
 
@@ -69,6 +72,26 @@ function areaGroup(withForum: boolean): Option {
   };
 }
 
+function sameChoices(value: unknown, expected: Option["choices"]) {
+  if (value === undefined) return !expected;
+  if (!Array.isArray(value) || value.length !== (expected?.length ?? 0)) return false;
+  return value.every((choice: unknown, index) => {
+    const want = expected?.[index];
+    return (
+      !!want &&
+      record(choice) &&
+      choice.name === want.name &&
+      choice.value === want.value &&
+      Object.keys(choice).every(
+        (key) =>
+          key === "name" ||
+          key === "value" ||
+          (key === "name_localizations" && choice[key] === null),
+      )
+    );
+  });
+}
+
 // 允许 Discord 回传的空默认字段。额外参数、选项约束或陌生嵌套均不属于已知版本。
 function sameOptions(value: unknown, expected: readonly Option[]): boolean {
   if (value === undefined) return expected.length === 0;
@@ -78,17 +101,25 @@ function sameOptions(value: unknown, expected: readonly Option[]): boolean {
     if (
       !record(item) ||
       item.type !== want.type ||
-      item.name !== want.name || item.min_value!==want.min_value||item.max_value!==want.max_value||
+      item.name !== want.name ||
+      item.min_value !== want.min_value ||
+      item.max_value !== want.max_value ||
       item.description !== want.description ||
+      !sameChoices(item.choices, want.choices) ||
       (item.required === undefined ? false : item.required) !== (want.required ?? false)
     )
       return false;
     for (const [key, v] of Object.entries(item)) {
-      if (["type", "name", "description", "required", "options","min_value","max_value"].includes(key)) continue;
+      if (
+        ["type", "name", "description", "required", "options", "min_value", "max_value"].includes(
+          key,
+        )
+      )
+        continue;
       if ((key === "name_localizations" || key === "description_localizations") && v === null)
         continue;
       if (key === "autocomplete" && v === false) continue;
-      if (key === "choices" && Array.isArray(v) && !v.length) continue;
+      if (key === "choices") continue;
       return false;
     }
     return sameOptions(item.options, want.options ?? []);
@@ -111,7 +142,11 @@ function subcommand(data: Record<string, unknown>, ids: ReadonlyMap<string, stri
     (sub.options !== undefined && (!Array.isArray(sub.options) || sub.options.length))
   )
     return;
-  const parent = definitions.find((d) => (d.name === data.name || (d.name==="桌游"&&data.name==="游戏")) && ids.get(String(data.name)) === data.id);
+  const parent = definitions.find(
+    (d) =>
+      (d.name === data.name || (d.name === "桌游" && data.name === "游戏")) &&
+      ids.get(String(data.name)) === data.id,
+  );
   return parent ? { parent, sub } : undefined;
 }
 
@@ -167,48 +202,96 @@ async function syncCommands(
     const original = actions.map(([sub, text]) => ({ type: 1, name: sub, description: text }));
     const admin = name === "游戏管理";
     const previous = admin ? [...original, areaGroup(false)] : original;
-    const legacy = admin ? [...original,areaGroup(true)] : [...original,...posts.map(([sub,text])=>({type:1,name:sub,description:text}))];
-    const options = admin?[...legacy,...adminControls]:original;
-    const matches = all.filter(item=>item.name===name||(!admin&&item.name==="游戏"));
-    const current=matches[0];
-    const rename=current?.name==="游戏";
-    const active=rename?"游戏":name;
-    const id=owned(current,active);
-    const compatible=current?.description===description&&(sameOptions(current.options,previous)||sameOptions(current.options,legacy));
-    const upgrade=rename||!!current&&!sameOptions(current.options,options);
-    if(current&&(matches.length!==1||!id||all.some(c=>c!==current&&c.id===id)||typeof current.description!=="string"||
-      ((rename||admin)&&current.description!==description)||
-      (upgrade&&!compatible&&!(admin&&sameOptions(current.options,original)))))throw conflict();
-    const changed=!current||current.description!==description||(upgrade&&!(mode==="startup"&&compatible));
-    if(changed&&mode!=="register")throw conflict();
-    return {name:mode==="startup"?active:name,description,options,id,changed,upgrade,rename};
+    const legacy = admin
+      ? [...original, areaGroup(true)]
+      : [...original, ...posts.map(([sub, text]) => ({ type: 1, name: sub, description: text }))];
+    const options = admin ? [...legacy, ...adminControls] : original;
+    const matches = all.filter((item) => item.name === name || (!admin && item.name === "游戏"));
+    const current = matches[0];
+    const rename = current?.name === "游戏";
+    const active = rename ? "游戏" : name;
+    const id = owned(current, active);
+    const compatible =
+      current?.description === description &&
+      (sameOptions(current.options, previous) ||
+        sameOptions(current.options, legacy) ||
+        (admin &&
+          sameOptions(current.options, [
+            ...legacy,
+            ...adminControls.filter((c) => c.name !== "参数"),
+          ])));
+    const upgrade = rename || (!!current && !sameOptions(current.options, options));
+    if (
+      current &&
+      (matches.length !== 1 ||
+        !id ||
+        all.some((c) => c !== current && c.id === id) ||
+        typeof current.description !== "string" ||
+        ((rename || admin) && current.description !== description) ||
+        (upgrade && !compatible && !(admin && sameOptions(current.options, original))))
+    )
+      throw conflict();
+    const changed =
+      !current ||
+      current.description !== description ||
+      (upgrade && !(mode === "startup" && compatible));
+    if (changed && mode !== "register") throw conflict();
+    return {
+      name: mode === "startup" ? active : name,
+      description,
+      options,
+      id,
+      changed,
+      upgrade,
+      rename,
+    };
   });
-  const extras=[mysteryCommand,settingsCommand].flatMap(({name,description,options})=>{
-  const mini=all.filter(row=>row.name===name);
-  const current=mini[0];
-  const id=owned(current,name);
-  if(current&&(!id||mini.length!==1||all.some(row=>row!==current&&row.id===id)||
-     current.description!==description||!sameOptions(current.options,options)))throw conflict();
-  if(!current&&mode==="verify")throw conflict();
-  return current||mode==="register"?[{name,description,options,id,changed:!current,upgrade:false,rename:false}]:[];
+  const extras = [mysteryCommand, settingsCommand].flatMap(({ name, description, options }) => {
+    const mini = all.filter((row) => row.name === name);
+    const current = mini[0];
+    const id = owned(current, name);
+    if (
+      current &&
+      (!id ||
+        mini.length !== 1 ||
+        all.some((row) => row !== current && row.id === id) ||
+        current.description !== description ||
+        !sameOptions(current.options, options))
+    )
+      throw conflict();
+    if (!current && mode === "verify") throw conflict();
+    return current || mode === "register"
+      ? [{ name, description, options, id, changed: !current, upgrade: false, rename: false }]
+      : [];
   });
-  const ids=new Map<string,string>();
-  for(const item of [...plan,...extras]){
-    const {name,description,options,id,changed,upgrade,rename}=item;
+  const ids = new Map<string, string>();
+  for (const item of [...plan, ...extras]) {
+    const { name, description, options, id, changed, upgrade, rename } = item;
     let actual = id;
-    if(changed){
-      const response=id?await rest("PATCH",path+"/"+id,upgrade?{...(rename?{name}:{}),options}:{description})
-        :await rest("POST",path,{type:1,name,description,options});
-      actual=owned(response,name);
-      if((id&&actual!==id)||!record(response)||response.description!==description||
-        !sameOptions(response.options,options)||all.some(row=>row.id===actual&&row.id!==id))throw conflict();
+    if (changed) {
+      const response = id
+        ? await rest(
+            "PATCH",
+            `${path}/${id}`,
+            upgrade ? { ...(rename ? { name } : {}), options } : { description },
+          )
+        : await rest("POST", path, { type: 1, name, description, options });
+      actual = owned(response, name);
+      if (
+        (id && actual !== id) ||
+        !record(response) ||
+        response.description !== description ||
+        !sameOptions(response.options, options) ||
+        all.some((row) => row.id === actual && row.id !== id)
+      )
+        throw conflict();
     }
-    if(!actual||[...ids.values()].includes(actual))throw conflict();
-    ids.set(name,actual);
+    if (!actual || [...ids.values()].includes(actual)) throw conflict();
+    ids.set(name, actual);
   }
-  if(mode==="register"&&plan.some(item=>item.id&&item.upgrade)){
-    const verified=await syncCommands(rest,app,guild,"verify");
-    for(const [name,id] of ids)if(verified.get(name)!==id)throw conflict();
+  if (mode === "register" && plan.some((item) => item.id && item.upgrade)) {
+    const verified = await syncCommands(rest, app, guild, "verify");
+    for (const [name, id] of ids) if (verified.get(name) !== id) throw conflict();
   }
   return ids;
 }

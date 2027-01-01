@@ -1,5 +1,6 @@
 import type { Devil } from "./match-devil.js";
 import type { Pressure } from "./match-pressure.js";
+import type { Parameters } from "./parameters.js";
 import type { PlayerStats } from "./records.js";
 
 export type Random = (limit: number) => number;
@@ -7,6 +8,7 @@ export type Gesture = "rock" | "paper" | "scissors";
 export interface Match {
   game: "duel" | "devil" | "pressure";
   players: string[];
+  parameters?: Parameters;
   deadline: number;
   done: boolean;
   text: string;

@@ -216,14 +216,31 @@ function seed(a) {
   const body = { applicationId: id(1), guildId: id(2), allowedIds: [id(8)], excludedIds: [id(9)] };
   const areas = `${id(1)}-${id(2)}.areas.json`;
   const extra = { ownerIds: [id(14)], forumIds: [id(15)], textIds: [id(16)] };
+  const access = {
+    areas: { [id(8)]: { owner: { mystery: true }, minutes: { duel: 0, pressure: 1440 } } },
+    cooldowns: { [id(13) + ":pressure"]: 123456 },
+  };
+  const mystery = {
+    app: id(1),
+    guild: id(2),
+    version: 1,
+    rooms: {},
+    locks: {},
+    garbage: {},
+    book: { players: {}, receipts: {} },
+    names: ["临时测试昵称"],
+    audit: [],
+    recent: [],
+    nextCheck: 0,
+  };
   // 在同版运行镜像中只运行 check，兼容旧档及各自独立出现的授权列表。
   a.probe(`
     import assert from "node:assert/strict";
     import { spawnSync } from "node:child_process";
     const body = ${JSON.stringify(body)};
     const extra = ${JSON.stringify(extra)};
-    function check(text, expected) {
-      const input = JSON.stringify({ [${JSON.stringify(areas)}]: text });
+    function check(text, expected, name = ${JSON.stringify(areas)}) {
+      const input = JSON.stringify({ [name]: text });
       const result = spawnSync(process.execPath, ["deploy/selfhost/areas.mjs", "check"], { input });
       assert.equal(result.status, expected);
     }
@@ -237,8 +254,21 @@ function seed(a) {
     check(JSON.stringify({ ...body, ...extra, ownerIds: extra.forumIds }), 1);
     check(JSON.stringify({ ...body, unknownIds: [] }), 1);
     check(JSON.stringify(body).slice(0, -1) + ',"allowedIds":[]}', 1);
+    const access = ${JSON.stringify(access)};
+    const mystery = ${JSON.stringify(mystery)};
+    check(JSON.stringify(access), 0, "game-access.json");
+    check(JSON.stringify({...access,cooldowns:{"111:duel":-1}}), 1, "game-access.json");
+    check(JSON.stringify(access), 1, "game-access.json.pending");
+    check(JSON.stringify(mystery), 0, "mystery.json");
+    const {defaultParameters}=await import("./apps/bot/dist/mystery/parameters.js");
+    check(JSON.stringify({...mystery,parameters:{...defaultParameters,duelTurn:60},mutes:{}}), 0, "mystery.json");
+    check(JSON.stringify({...mystery,parameters:{...defaultParameters,pressureFast:60}}), 1, "mystery.json");
+    for(const bad of [{guild:"111"},{app:"222"},{book:{}},{parameters:{duelTurn:0}},{mutes:[]}])
+      check(JSON.stringify({...mystery,...bad}), 1, "mystery.json");
   `);
   const files = {
+    "game-access.json": JSON.stringify(access),
+    "mystery.json": JSON.stringify(mystery),
     [areas]: JSON.stringify({ ...body, ...extra }) + "\n",
     [id(1) + "-" + id(2) + "-" + id(8) + ".panel"]: id(20) + "\n",
     [id(1) + "-" + id(2) + "-" + id(8) + ".panel.replacing"]: "",
