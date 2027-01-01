@@ -1,6 +1,7 @@
 import { notice } from "./appearance.js";
 import { regionCommand } from "./area-interactions.js";
 import { areaAction } from "./area-panel.js";
+import { sourceLine } from "./cards.js";
 import { isId } from "./config.js";
 import { deliverBatch, directArea, directInvite, directSwitch } from "./delivery.js";
 import { type Rest, record } from "./discord-rest.js";
@@ -183,13 +184,24 @@ export function payload(message: Message, origin: string, link?: string) {
       throw Error();
   }
   const { content, embeds, components } = message;
-  const safe = { content, embeds, components, allowed_mentions: { parse: [] } };
+  const safe = {
+    content,
+    embeds: embeds?.map((item) => (record(item) ? { ...item } : item)),
+    components,
+    allowed_mentions: { parse: [] },
+  };
   return JSON.parse(
     JSON.stringify(safe, function (key, value: unknown) {
       if (key === "url") {
         if (!link || value !== link || this.type !== 2 || this.style !== 5) throw Error();
-      } else if (typeof value === "string" && /https?:|discord:|#locator=/i.test(value))
-        throw Error();
+      } else if (typeof value === "string") {
+        // 仅在顶层嵌入说明中豁免一整行本次构建的源码声明，原样发送，余下文字仍须逐项检查。
+        const text =
+          key === "description" && sourceLine && safe.embeds?.includes(this)
+            ? `\n${value}\n`.replace(`\n${sourceLine}\n`, "\n")
+            : value;
+        if (/https?:|discord:|#locator=/i.test(text)) throw Error();
+      }
       return value;
     }),
   ) as Message;

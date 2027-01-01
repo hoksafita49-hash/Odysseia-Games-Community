@@ -38,15 +38,15 @@ const names = (Object.keys(games) as Game[])
   .filter((id) => !isFenghuo(id))
   .map((id) => games[id][0]);
 const source = deployment();
-const sourceLines = source
-  ? ["", `[查看本版本源码 · ${source.revision.slice(0, 8)}](${source.sourceUrl})`]
-  : [];
+export const sourceLine = source
+  ? `[查看本版本源码 · ${source.revision.slice(0, 8)}](${source.sourceUrl})`
+  : undefined;
+const sourceLines = sourceLine ? ["", sourceLine] : [];
 const intro = [
   "**随时组局，尽兴而玩。**",
   "",
   names.slice(0, 3).join(" · "),
   names.slice(3).join(" · "),
-  ...sourceLines,
 ].join("\n");
 const labels = {
   join: "加入房间",
@@ -286,7 +286,9 @@ export function createCards(released: readonly Game[], origin?: string) {
       const available = products(active)
         .map((key) => product(key).label)
         .join(" · ");
-      const overview = hasFenghuo(active) ? `${intro} · 烽火三国` : intro;
+      const overview = [hasFenghuo(active) ? `${intro} · 烽火三国` : intro, ...sourceLines].join(
+        "\n",
+      );
       const upcoming =
         data.games && order.filter((id) => !active.includes(id)).map((id) => games[id][0]);
       return card(
