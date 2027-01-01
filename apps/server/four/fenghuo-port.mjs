@@ -82,15 +82,14 @@ export function fenghuoPort(api, seats) {
   const game = seats === 5 ? "fh5" : "fh8";
   const seated = (seat) => Number.isInteger(seat) && seat >= 0 && seat < seats;
   const id = (s) => s.board.gameId;
-  function identityAlive(s, seat) {
+  // 历史按发言时的在局席位保存。短断不算阵亡，实时收发仍需本人在线。
+  function inPlay(s, seat) {
     if (!seated(seat) || s.board.result !== null) return false;
     const player = s.board.players[seat];
-    return (
-      player?.seat === seat &&
-      player.dead === false &&
-      player.left === false &&
-      player.offline === false
-    );
+    return player?.seat === seat && player.dead === false && player.left === false;
+  }
+  function identityAlive(s, seat) {
+    return inPlay(s, seat) && s.board.players[seat].offline === false;
   }
   function validate(s) {
     if (
@@ -145,6 +144,7 @@ export function fenghuoPort(api, seats) {
   return Object.freeze({
     game,
     id,
+    inPlay,
     identityAlive,
     // 只向房间提供判据。救援中的嵌套响应由引擎统一识别，不能根据屏幕提示推测。
     identitySpeech(s, seat) {

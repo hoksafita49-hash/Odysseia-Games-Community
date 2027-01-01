@@ -187,12 +187,12 @@ export interface PrivateDirectory {
     change: (
       | {
           op: Control | "decline";
-          game?: Game;
+          game: Game;
           target?: string;
           reference?: string;
           targetAccount?: string;
         }
-      | { op: "social"; enabled: boolean }
+      | { op: "social"; enabled: boolean; game: Game }
       | {
           op: "invite";
           offers: Hold[];
@@ -201,7 +201,13 @@ export interface PrivateDirectory {
         }
     ) & { revision: string },
   ): Promise<boolean>;
-  leave(id: string, teamId: string, disband: boolean, current: () => boolean): Promise<boolean>;
+  leave(
+    id: string,
+    teamId: string,
+    disband: boolean,
+    current: () => boolean,
+    game: Game,
+  ): Promise<boolean>;
 }
 type Seat = NonNullable<ReturnType<PrivateDirectory["seat"]>>;
 export interface EntryStore {
@@ -890,6 +896,7 @@ export function friendEntry({
           () => active() && valid(invitation, actorId),
           {
             op,
+            game: invitation.game,
             target: hash(actorId),
             reference,
             revision,
@@ -1070,12 +1077,16 @@ export function friendEntry({
     if (!account || !seat) return none;
     if (op === "mine") return panel(account, seat);
     if (key === seat.roomId) {
+      // 换游戏保留房号。旧六款卡片没有玩法，只在原六款桌兼容其管理操作。
+      if (selected !== undefined && selected !== seat.game) return expired;
       if (op === "team" || op === "enter") return panel(account, seat);
+      if (selected === undefined && (seat.game === "fh5" || seat.game === "fh8")) return expired;
       if (op === "teamLeave" || op === "teamDisband") {
         const disband = op === "teamDisband";
         if (disband && !seat.host) return { ...stats, status: "not_host" };
         if (seat.playing) return { ...stats, status: "occupied", game: seat.game };
-        if (!(await directory.leave(account, seat.roomId, disband, active))) return stale();
+        if (!(await directory.leave(account, seat.roomId, disband, active, seat.game)))
+          return stale();
         return { ...directory.summary(), teamId: seat.roomId, status: "ok" };
       }
       if (isControl(op)) {
@@ -1103,7 +1114,7 @@ export function friendEntry({
           !(await directory.manage(account, key, active, {
             op,
             revision,
-            ...(toggleWatch ? { game: seat.game } : {}),
+            game: seat.game,
             ...(reference ? { reference } : {}),
             ...(targetAccount ? { targetAccount } : {}),
           }))

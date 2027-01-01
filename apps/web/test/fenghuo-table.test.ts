@@ -42,6 +42,39 @@ function withActions(...options: FenghuoOption[]) {
   return v;
 }
 describe("烽火三国 · 授权动作", () => {
+  it.each([5, 8] as const)("%i人五谷丰登的反制、再反制和取牌都展示全部剩余明牌", async (size) => {
+    const view = mockView(size);
+    const pool = Array.from({ length: size }, (_, index) => ({
+      id: `谷${index}`,
+      artId: "C01",
+      suit: "heart" as const,
+      rank: index + 1,
+    }));
+    for (const face of ["C17", "C18"]) {
+      view.stage = "counter";
+      view.face = face;
+      view.table = [...pool, { id: "锦囊", artId: face, suit: "club", rank: 7 }];
+      need(view.self).actions = [mockOption("pass", "放弃")];
+      const html = await render(view);
+      expect(html.match(/查看公开牌/g)).toHaveLength(size + 1);
+      expect(html).toContain("fh-active-trick");
+    }
+    view.stage = "skill";
+    view.face = "C17";
+    view.table = pool.slice(1);
+    need(view.self).actions = view.table.map((c) =>
+      mockOption("skill", "杀", { key: c.id, face: c.artId }),
+    );
+    const html = await render(view);
+    expect(html.match(/查看公开牌/g)).toHaveLength(size - 1);
+    expect(html).not.toContain("fh-active-trick");
+    view.self = null;
+    for (const p of view.players) {
+      p.distance = null;
+      if (p.seat !== view.lord) p.role = null;
+    }
+    expect((await render(view)).match(/查看公开牌/g)).toHaveLength(size - 1);
+  });
   it("同名公开牌区分花色点数，只提交原选项，不把公开实体当成本人费用", () => {
     const harvest = (key: string) => mockOption("skill", "杀", { key, face: "C01" });
     const first = harvest("left");

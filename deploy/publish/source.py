@@ -7,7 +7,7 @@ from gate import digest, oid, require
 
 
 # 与六款打包器一致。升级依赖或修改迁移需另行核准并演练。
-LOCK = "2c380d24eda0f5a9f2e0f2212152d534db57abed74d6b6dec8c268a9ffa5134d"
+LOCK = "68f7b2c383b42c030886f7c508a7de678ff9c8cc0ccea86d24285cdfc7362377"
 SCHEMA = "b341f2c83ca5fc86dbd9ff550f73d6452ec3ac8bd46efd02af14a0c2074619ca"
 NOTICES = {
     "LICENSE": "LICENSE",

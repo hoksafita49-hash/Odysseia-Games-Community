@@ -67,7 +67,7 @@ Vue 3 与 TypeScript 构建浏览器界面，Node.js 提供 HTTP、Socket.IO 与
 | [packages](packages/) | 协议、认证、数据库迁移、规则接口及公共工具 |
 | [deploy](deploy/) · [tests](tests/) | 独立部署、发布校验及联机回归 |
 
-[架构与数据边界](docs/ARCHITECTURE.md) · [本地开发和测试](docs/DEVELOPMENT.md) · [版本变化](CHANGELOG.md)
+[架构与数据边界](docs/ARCHITECTURE.md) · [本地开发和测试](docs/DEVELOPMENT.md) · [烽火三国本机试玩](docs/FENGHUO.md) · [版本变化](CHANGELOG.md)
 
 ## 贡献与许可
 

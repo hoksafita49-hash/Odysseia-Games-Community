@@ -272,6 +272,14 @@ class RehearsalTests(unittest.TestCase):
             self.assertEqual(build(ticket, ORIGIN, IMAGE), sample)
             self.assertEqual(sum(args[0] == "podman" for args in calls), 1)
 
+    def test_six_runtime_excludes_test_catalog(self):
+        for name in ("apps/server/dist/seven.js", "apps/server/four/fenghuo-port.mjs",
+                     "games/fenghuo-sanguo/dist/index.js"):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_once(
+                    lambda *args: simulate_build(*args, extra_runtime={name: b"fixture"})), "rejected")
+        self.assertNotIn("prepare", self.host.events)
+
     def test_invalid_inner_files_and_manifest(self):
         for metadata in ({"schema": "other"}, {"head": BEFORE}, {"tree": BEFORE},
                          {"catalog": "test"}, {"inputs": "different"}):

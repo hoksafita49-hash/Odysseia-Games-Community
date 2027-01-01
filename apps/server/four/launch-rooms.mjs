@@ -1097,7 +1097,10 @@ export function launchCollection(entries) {
             },
           ],
         };
-        if (token?.offers?.length && !manage(r, r.members[0], { ...token, op: "invite" }))
+        if (
+          token?.offers?.length &&
+          !manage(r, r.members[0], { ...token, op: "invite", game: c.game })
+        )
           return fail("ROOM_UNAVAILABLE");
         await save(r, "create", receipts);
         return ok(id);
@@ -1374,6 +1377,9 @@ export function launchCollection(entries) {
     function manage(r, me, change) {
       if (me.seat !== r.host || r.awaitingHost) return false;
       // 房主变更、退队、加人都可能比按钮更早入队。仅以实际出队时的状态裁定。
+      const currentGame = route(r).game;
+      if ((change.game !== undefined || isFenghuo(currentGame)) && change.game !== currentGame)
+        return false;
       const { op, revision } = change;
       const { pending, remaining, recruitUntil } = access(r, revision);
       if (op === "social") {
@@ -1860,7 +1866,7 @@ export function launchCollection(entries) {
                 alive:
                   !playing ||
                   (isFenghuo(game)
-                    ? port.identityAlive(match.s, m.seat)
+                    ? r.fenghuoLineup?.[m.seat]?.id === actorId && port.inPlay(match.s, m.seat)
                     : !port.wonSeat?.(match.s, m.seat)),
               };
             });
@@ -2025,8 +2031,9 @@ export function launchCollection(entries) {
               change.distinct,
             );
           },
-          leave(id, teamId, disband, current) {
+          leave(id, teamId, disband, current, game) {
             return changeTeam(id, teamId, "leave", current, (r, me) => {
+              if (game !== route(r).game) return false;
               if (disband && me.seat !== r.host) return false;
               remove(r, disband ? r.members.map((m) => m.seat) : [me.seat]);
               return true;

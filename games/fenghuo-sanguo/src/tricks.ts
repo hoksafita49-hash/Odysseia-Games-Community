@@ -10,7 +10,7 @@ export class Tricks extends Attack {
   *insight(p: Hero): Flow {
     if (has(p, "集智") && (yield* this.confirm(p, "集智"))) this.draw(p, 1);
   }
-  *cancel(p: Hero, q: Hero, use: Use): Flow<boolean> {
+  *cancel(p: Hero, q: Hero, use: Use, harvest: readonly Card[] = []): Flow<boolean> {
     let canceled = false;
     let count = 0;
     let source = p;
@@ -37,7 +37,8 @@ export class Tricks extends Attack {
         source: source.seat,
         target: q.seat,
         face: active.face,
-        table: shown(active),
+        // 五谷的剩余明牌先于本轮锦囊展示。不能直接投影包含暗置实体的处理区。
+        table: [...harvest, ...shown(active)],
         prompt: `【${faceOf(use.face).name}】对 ${who} 的效果，可用无懈可击${action}。${count ? `第 ${count + 1} 轮。` : ""}`,
         menus,
         ms: trial.ms.counter,
@@ -138,7 +139,8 @@ export class Tricks extends Attack {
     const harvest = face === "C17" ? this.take(order.length) : [];
     const barbarian = face === "C14" ? this.living().find((q) => has(q, "祸首")) : undefined;
     for (const q of order) {
-      if (this.blocked(q, face, use.red === false) || (yield* this.cancel(p, q, use))) continue;
+      if (this.blocked(q, face, use.red === false) || (yield* this.cancel(p, q, use, harvest)))
+        continue;
       switch (face) {
         case "C07":
           this.draw(q, 2);

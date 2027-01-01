@@ -842,9 +842,12 @@ it("准备与互动切换以房间队列为准，变更后旧回执不能开局�
   await t.send(0, roomId, [await t.search(0, 1)]);
   await t.get(1, cmd("accept", { inviteId: (await t.get(1)).inbox[0]?.inviteId }));
   const toggle = (enabled: boolean) =>
-    t
-      .directory()
-      .manage(t.ctx(0).player.id, roomId, () => true, { op: "social", revision: "v1", enabled });
+    t.directory().manage(t.ctx(0).player.id, roomId, () => true, {
+      op: "social",
+      revision: "v1",
+      game: "x1",
+      enabled,
+    });
   const old = { actionId: randomUUID(), readyEpoch: t.view(1).readyEpoch };
   const race = await Promise.all([t.confirm(1, old), toggle(true)]);
   expect(race).toMatchObject([{ ok: true }, true]);

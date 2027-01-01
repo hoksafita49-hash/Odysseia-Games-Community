@@ -9,6 +9,7 @@ import * as x1 from "@odysseia/xiangqi";
 import { assembleFour, assembleSeven, assembleSix } from "../four/assembly.mjs";
 import { fenghuoPort } from "../four/fenghuo-port.mjs";
 import { launchCollection } from "../four/launch-rooms.mjs";
+import { createRoomSocial } from "../src/room-social.ts";
 
 const plans = {
   d1: [d1.doudizhuEngine, 3, "D1-R0.3", { mode: "free", clock: "standard" }],
@@ -416,6 +417,34 @@ test("五八人局读权与发言分别核对原房、原局、在线席，读�
   }
 });
 
+for (const n of [5, 8])
+  test(`${n}人身份局短断仍保留原席的历史阅读范围，离线时禁止收发`, async () => {
+    const t = await setup(deterministic);
+    const roomId = await t.open(n);
+    const { gameId } = t.view(0);
+    const lord = t.view(0).frame.view.lord;
+    for (const seat of [lord, ...participants(n).filter((i) => i !== lord)])
+      await t.send(seat, "act", choice(t.view(seat).frame.view.self.actions[0]));
+    const social = createRoomSocial();
+    const ctx = (i) => t.directory().social(t.id(i));
+    const text = {
+      roomId,
+      gameId,
+      phase: "playing",
+      actionId: randomUUID(),
+      input: { type: "text", text: "我来护主" },
+    };
+    const i = n - 1;
+    await t.presence(i, false);
+    assert.equal(social.sync(ctx(i)), null);
+    assert.equal(social.send(ctx(i), text, 100).ok, false);
+    assert.equal(social.canReceive(ctx(i), ctx(0)), false);
+    const sent = social.send(ctx(0), text, 200);
+    assert.equal(sent.ok, true);
+    await t.presence(i);
+    assert.deepEqual(social.sync(ctx(i)).messages, [sent.message]);
+  });
+
 test("五人局反贼阵亡留观、离桌后原身份仍获胜，补人开新局不带回旧席", async () => {
   const t = await setup(deterministic);
   const key = await t.open(5);
@@ -431,6 +460,7 @@ test("五人局反贼阵亡留观、离桌后原身份仍获胜，补人开新�
   await play(t, 5, 2, (room) => room.frame.view.players[2].dead);
   assert.equal(t.alive(2, key, original), false);
   assert.equal(t.directory().social(t.id(2)).alive, false);
+  assert.equal(createRoomSocial().sync(t.directory().social(t.id(2))), null);
   const live = t.directory().social(t.id(1));
   assert.equal(live.identitySpeech, true);
   assert.equal(live.participants.find((p) => p.seat === 2).alive, false);
@@ -529,6 +559,12 @@ test("八人局正常结算后禁止超员换桌，减员后全员确认才重�
   assert.equal(updated.game, "fh5");
   assert.equal(updated.self, 4);
   assert.equal(updated.phase, "waiting");
+  const d = t.directory();
+  const writes = t.events.length;
+  assert.equal(await d.manage(t.id(0), key, active, { op: "lock", game: "fh8" }), false);
+  assert.equal(await d.leave(t.id(0), key, true, active, "fh8"), false);
+  assert.equal(t.events.length, writes);
+  assert.deepEqual(t.view(7), updated);
   assert(updated.members.every((p) => !p.ready));
   assert.equal(t.rows.get(key).snapshot.fenghuoLineup, undefined);
   await t.all([0, 2, 4, 6, 7], "ready");

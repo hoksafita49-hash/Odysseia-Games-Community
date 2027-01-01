@@ -1,3 +1,7 @@
+.waiting.outcome:has(.fh-outcome) {
+  width: 100%;
+  max-width: 70rem;
+}
 .fh-outcome {
   width: 100%;
   max-height: 100%;
@@ -67,4 +71,24 @@
   .fh-final-seats img {
     height: 100%;
   }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .fh-outcome .fh-final-eight {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .fh-final-seats article > div {
+    padding: 0.25em;
+  }
+  .fh-final-seats img {
+    min-height: 0;
+    max-height: 8rem;
+  }
+}
+.fh-outcome.fh-skin p {
+  color: #f1e3c2;
+  margin: 0.1em 0;
+}
+.fh-outcome.fh-skin .fh-winner p {
+  color: #ffe194;
 }

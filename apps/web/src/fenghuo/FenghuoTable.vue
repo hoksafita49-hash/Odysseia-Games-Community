@@ -109,6 +109,18 @@ const phaseNames = {
   end: "已结束",
 };
 const phase = computed(() => phaseNames[props.view.stage]);
+// 五谷的反制窗同时包含未领明牌和本轮公开的锦囊。取牌窗只剩明牌，原操作仍由本人菜单决定。
+const harvest = computed(() => {
+  const { stage, face, table } = props.view;
+  return face === "C17" || (stage === "counter" && face === "C18" && table.length > 1);
+});
+const trickCards = computed(() => (harvest.value ? props.view.table : props.view.table.slice(-3)));
+const activeTrick = computed(
+  () =>
+    harvest.value &&
+    props.view.stage === "counter" &&
+    props.view.table.at(-1)?.artId === props.view.face,
+);
 const active = computed(() => {
   if (props.view.actor === null) return actions.value.length ? "轮到你了" : phase.value;
   return props.view.actor === mine.value?.seat
@@ -266,7 +278,7 @@ watch(gestureKey, () => {
       <span class="fh-pile"><Emblem icon="deck"/>牌堆<b>{{view.remaining}}</b></span>
       <span class="fh-pile"><Emblem icon="cards"/>弃牌<b>{{view.discardCount}}</b></span>
      </div>
-     <section class="fh-center" aria-label="中央出牌区">
+     <section class="fh-center" :class="{ 'fh-harvest':harvest && !extra.length }" aria-label="中央出牌区">
       <template v-if="extra.length">
        <div class="fh-extra" :class="{'fh-ordering':ordering}">
         <InspectButton class="fh-extra-card" v-for="(entry,i) in extra" :key="entry.id" :gesture-key="gestureKey"
@@ -295,8 +307,8 @@ watch(gestureKey, () => {
         <b v-else>{{heading||active}}</b>
         <p>{{tipText}}</p>
        </article>
-       <div class="fh-trick">
-        <InspectButton class="fh-table-card" v-for="c in view.table.slice(-3)" :key="c.id" :gesture-key="gestureKey"
+       <div class="fh-trick" :style="harvest?{'--fh-shown':trickCards.length}:undefined" :aria-label="harvest ? '五谷丰登明牌' : undefined">
+        <InspectButton class="fh-table-card" v-for="(c,i) in trickCards" :class="{ 'fh-active-trick':activeTrick && i === trickCards.length - 1 }" :key="c.id" :gesture-key="gestureKey"
          :aria-label="`查看公开牌${title(c.artId)}${pip(c)}`" @tap="cardTopic(c,'pin')" @inspect="cardTopic(c,'inspect')" @preview="cardTopic(c,'hover')" @leave="clearHover">
          <PaperCard :card="c"/>
         </InspectButton>

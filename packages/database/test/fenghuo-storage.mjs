@@ -230,6 +230,7 @@ try {
   );
 } catch (error) {
   const at = String(error?.stack).match(/(?:fenghuo-storage\.mjs|party\.js|rooms\.js):\d+:\d+/g);
-  console.log(JSON.stringify({ qa: "fenghuo-storage", ok: false, stage, at }));
+  const code = /^[A-Z0-9_]{4,30}$/.test(error?.code) ? error.code : undefined;
+  console.log(JSON.stringify({ qa: "fenghuo-storage", ok: false, stage, code, at }));
   process.exitCode = 1;
 }

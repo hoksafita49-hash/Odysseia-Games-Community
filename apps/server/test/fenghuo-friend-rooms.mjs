@@ -123,7 +123,7 @@ async function fixture({ factory } = seven) {
     );
     assert(result.ok, result.code);
   }
-  return { call, entry, entryFor, directory, view, events, claim, ready };
+  return { call, entry, entryFor, directory, view, events, claim, ready, owner: players[0].id };
 }
 
 test("开通由服务端目录决定，旧目录、请求自报和残缺装配均不放行", async () => {
@@ -194,7 +194,7 @@ for (const [game, other, size] of [
     assert.equal((await t.call("join", 1, {}, t.entryFor("six"))).status, "forbidden");
     assert.equal((await t.call("decline", 1, card)).status, "ok");
     assert.equal((await t.call("join", 1, card)).status, "expired");
-    const publicRoom = await t.call("publishRoom", 0, { teamId });
+    const publicRoom = await t.call("publishRoom", 0, { teamId, game });
     assert.equal(publicRoom.publicSlots, 1);
     assert.equal((await t.call("browse", 1, { game: other })).rooms.length, 0);
     assert.equal((await t.call("publicJoin", 1, { teamId, game: other })).status, "no_room");
@@ -229,6 +229,84 @@ for (const [game, other, size] of [
     assert.equal(t.events.filter((e) => e.gameId).length, 1);
   });
 }
+
+test("旧六款无玩法管理卡只对六款桌有效，不能写入同号五人或八人身份桌", async () => {
+  for (const game of ["fh5", "fh8", "x1"]) {
+    const t = await fixture();
+    const { teamId } = await t.call("create", 0, { game });
+    if (game === "x1") {
+      assert.equal((await t.call("teamDisband", 0, { teamId })).status, "ok");
+      continue;
+    }
+    const writes = t.events.length;
+    for (const op of ["teamDisband", "teamLeave", "lock", "publishRoom"]) {
+      assert.equal((await t.call(op, 0, { teamId })).status, "expired", op);
+    }
+    assert.equal(t.events.length, writes);
+    assert.equal((await t.call("teamDisband", 0, { teamId, game })).status, "ok");
+  }
+});
+
+test("身份桌互动开关入队后复核玩法，缺失或过期均不改变准备状态", async () => {
+  const t = await fixture();
+  const { teamId } = await t.call("create", 0, { game: "fh8" });
+  const writes = t.events.length;
+  const toggle = (game) =>
+    t.directory.manage(t.owner, teamId, () => true, { op: "social", enabled: true, game });
+  assert.equal(await toggle("fh5"), false);
+  assert.equal(await toggle(undefined), false);
+  assert.equal(t.events.length, writes);
+  assert.equal(await toggle("fh8"), true);
+  assert.equal(t.directory.seat(t.owner).enabled, true);
+});
+
+test("房号不变时，旧规格管理卡及读取席位后过期的操作均不得改变新桌", async () => {
+  const t = await fixture();
+  const { teamId, invitations } = await t.call("inviteMany", 0, {
+    game: "fh8",
+    targetIds: [actors[1]],
+  });
+  assert.equal(
+    (await t.call("join", 1, { teamId, inviteId: invitations[0].inviteId })).status,
+    "ok",
+  );
+  const writes = t.events.length;
+  let enqueued = 0;
+  const checked = {
+    ...t.directory,
+    manage(...args) {
+      enqueued++;
+      return t.directory.manage(...args);
+    },
+    leave(...args) {
+      enqueued++;
+      return t.directory.leave(...args);
+    },
+  };
+  // 第二轮模拟入口读取的是上一规格，直到实际变更时才看到最新房间。
+  const delayed = {
+    ...checked,
+    seat(...args) {
+      const seat = t.directory.seat(...args);
+      return seat && { ...seat, game: "fh5", capacity: 5 };
+    },
+  };
+  const operations = ["publishRoom", "kick", "transfer", "lock", "teamLeave", "teamDisband"];
+  for (const index of [checked, delayed]) {
+    for (const op of operations) {
+      const details = op === "kick" || op === "transfer" ? { targetId: actors[1] } : {};
+      const result = await t.call(op, 0, { teamId, game: "fh5", ...details }, t.entry, index);
+      assert.equal(result.status, "expired", op);
+      assert.equal(t.events.length, writes);
+    }
+    assert.equal(enqueued, index === checked ? 0 : operations.length);
+  }
+  const current = await t.call("publishRoom", 0, { teamId, game: "fh8" });
+  assert.equal(current.status, "ok");
+  assert.equal(current.members, 2);
+  assert.equal(current.publicSlots, 6);
+  assert.equal((await t.call("teamDisband", 0, { teamId, game: "fh8" })).status, "ok");
+});
 
 test("跨桌型接受邀请须确认原桌，旧确认不移席", async () => {
   const t = await fixture();

@@ -112,7 +112,7 @@ def tar(entries, gz=False):
 
 
 def simulate_build(ticket, origin, image, *, metadata=None, web=None, notices=None,
-                   source_digest=None):
+                   source_digest=None, extra_runtime=None):
     # 只在演练引用本地打包器，运行件全为合成，不执行任何归档中的程序。
     path = PROJECT / "deploy/community/vps/production/release.py"
     spec = importlib.util.spec_from_file_location("rehearsal_pack", path)
@@ -123,6 +123,7 @@ def simulate_build(ticket, origin, image, *, metadata=None, web=None, notices=No
                 "tree": ticket.tree, "inputs": source, "entries": pack.ENTRIES, **(metadata or {})}
     files = {entry: b"fixture" for entry in pack.ENTRIES.values()}
     files["lib/p0/package.json"] = b"{}"
+    files.update(extra_runtime or {})
     source_url = settings(ticket, origin, image)["ODYSSEIA_SOURCE_URL"]
     client_files = dict(web or {
         "./index.html": b'<script type="module" src="/assets/main.js"></script>',

@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
+
 import { after, test } from "node:test";
 import { roomEvents } from "@odysseia/core/room";
-import Fastify from "fastify";
 import { io } from "socket.io-client";
+import { sevenFixture } from "./fenghuo-host.mjs";
 
 const loopback = process.argv.includes("--loopback");
 const clients = new Set();
@@ -38,12 +38,7 @@ globalThis.fetch = async () => {
 const four = ["d1", "x1", "m1", "m2"];
 const six = [...four, "fuse", "fog"];
 const seven = [...six, "fh5", "fh8"];
-let check,
-  enter,
-  probes = 0,
-  opened = 0,
-  ended = 0,
-  unavailable = false;
+let check, enter;
 class Wire {
   engine = { close() {} };
   use(callback) {
@@ -100,150 +95,22 @@ async function connect({ cookies, csrfToken, invitationIntent }, catalog, flags 
 }
 
 // --loopback 走本机临时端口及真实 WebSocket 传输，默认不监听。
-// 仅替换存储边界，保留服务装配、会话失效、入口、实时网关及引擎本身。
-const accounts = new Map(),
-  sessions = new Map(),
-  transactions = new Map();
-const redis = new Map(),
-  records = new Map(),
-  receipts = new Map();
-function account(id) {
-  if (!accounts.has(id))
-    accounts.set(id, { accountId: randomUUID(), authVersion: 1, banned: false });
-  return accounts.get(id);
-}
-const memory = {
-  openPool(options) {
-    opened++;
-    assert.deepEqual(
-      [options.host, options.port, options.database],
-      ["127.0.0.1", 55571, "odysseia_fenghuo_test"],
-    );
-    return {
-      async query(sql, [ids]) {
-        assert.match(sql, /^SELECT discord_id FROM account/);
-        const rows = ids.map((id) => ({
-          discord_id: [...accounts].find(([, v]) => v.accountId === id)[0],
-        }));
-        return { rows };
-      },
-      async end() {
-        ended++;
-      },
-    };
-  },
-  createClient({ socket }) {
-    assert.deepEqual([socket.host, socket.port], ["127.0.0.1", 56571]);
-    return {
-      on() {},
-      async connect() {
-        this.isOpen = this.isReady = true;
-      },
-      destroy() {
-        this.isOpen = this.isReady = false;
-      },
-      ping: async () => "PONG",
-      async set(key, value, options) {
-        if (options.NX && redis.has(key)) return null;
-        redis.set(key, value);
-        return "OK";
-      },
-      get: async (key) => redis.get(key) ?? null,
-      async getDel(key) {
-        const value = await this.get(key);
-        redis.delete(key);
-        return value;
-      },
-    };
-  },
-  async checkFenghuoSchema() {
-    probes++;
-    if (unavailable) throw Error("合成库尚未迁移到 008");
-  },
-  roomJournal(_db, catalog) {
-    assert.equal(catalog, "seven");
-    return {
-      load: async () => structuredClone([...records.values()]),
-      receipt: async (owner, id) => receipts.get(owner + id) ?? null,
-      async save({ record, members, receipts: writes }) {
-        assert.equal(record.revision, (records.get(record.id)?.revision ?? 0) + 1);
-        if (members.length) records.set(record.id, structuredClone(record));
-        else records.delete(record.id);
-        for (const r of writes) receipts.set(r.owner + r.actionId, r.digest);
-      },
-    };
-  },
-  ensureAccount: async (_db, { discordId }) => account(discordId),
-  createAuthStore() {
-    return {
-      async insertTransaction(value) {
-        transactions.set(value.stateHash, value);
-      },
-      async consumeTransaction(state, pre) {
-        const value = transactions.get(state);
-        if (value?.preSessionHash !== pre) return null;
-        transactions.delete(state);
-        return value;
-      },
-      account: async (id) => accounts.get(id) ?? null,
-      async issue({ discordId, session }) {
-        const row = { ...account(discordId), ...session, discordId, sessionId: randomUUID() };
-        sessions.set(row.sessionHash, row);
-        return row;
-      },
-      read: async (id) => sessions.get(id) ?? null,
-    };
-  },
-};
-const key = Symbol.for("odysseia.fenghuo.qa");
-function quiet(options) {
-  return Fastify({ ...options, logger: false });
-}
-quiet.LogController = Fastify.LogController;
-globalThis[key] = { Wire, memory, quiet };
-const imports = {
-  ...(!loopback ? { "socket.io": "export const Server = qa.Wire" } : {}),
-  fastify: "export default qa.quiet",
-  ...(!storage
-    ? {
-        "@odysseia/database":
-          "export const {openPool,createAuthStore,ensureAccount} = qa.memory; export const purgeExpiredAuth = async () => {}; export const checkSchema = () => {throw Error('不应使用旧库')}",
-        "@odysseia/database/party": "export const {checkFenghuoSchema} = qa.memory",
-        "@odysseia/database/rooms": "export const {roomJournal} = qa.memory",
-        "@redis/client": "export const {createClient} = qa.memory",
-      }
-    : {}),
-};
-const root = new URL(built ? "../dist/" : "../src/", import.meta.url);
-const hooks = registerHooks({
-  resolve(name, context, next) {
-    if (context.parentURL?.startsWith(root.href)) {
-      if (name === "@odysseia/bot/authorization" || name === "./discord-socket.js")
-        throw Error("隔离测试禁止加载真实策略和通信通道");
-      if (
-        Object.hasOwn(imports, name) &&
-        (name === "socket.io" || name === "fastify" || /\/services\.[jt]s$/.test(context.parentURL))
-      ) {
-        const code = `const qa=globalThis[Symbol.for("odysseia.fenghuo.qa")];${imports[name]}`;
-        return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(code)}` };
-      }
-      if (!built && name.startsWith("./") && name.endsWith(".js"))
-        return next(`${name.slice(0, -3)}.ts`, context);
-    }
-    return next(name, context);
-  },
-});
+const {
+  prepareLocalSeven,
+  connectServices,
+  localSevenConfig,
+  buildFourServer,
+  buildSixServer,
+  buildSevenServer,
+  counts,
+  cleanup,
+  records,
+} = await sevenFixture({ built, storage, Wire: loopback ? undefined : Wire });
 after(() => {
-  hooks.deregister();
-  delete globalThis[key];
+  cleanup();
   globalThis.fetch = fetchBefore;
   assert.equal(outbound, 0);
 });
-const load = (name) => import(new URL(`${name}.${built ? "js" : "ts"}`, root).href);
-const { prepareLocalSeven } = await load("seven");
-const { connectServices, localSevenConfig } = await load("services");
-const { buildFourServer, buildSixServer, buildSevenServer } = await load("four");
-
 test("七款配置固定，拒绝外部身份、替换连接、混用旧服及伪造认证桥", async () => {
   const config = localSevenConfig(secrets);
   assert.ok(
@@ -264,7 +131,7 @@ test("七款配置固定，拒绝外部身份、替换连接、混用旧服及�
       build(config, { catalog: "seven" }, { kind: "fixture" }),
       /不匹配|绑定不符/,
     );
-  assert.equal(opened, 0);
+  assert.equal(counts.opened, 0);
 });
 if (!storage)
   test("缺少测试许可或 008 时，在装入房间前拒绝并回收", async () => {
@@ -282,14 +149,14 @@ if (!storage)
       if (mode === undefined) delete process.env.AUTH_MODE;
       else process.env.AUTH_MODE = mode;
     }
-    assert.equal(opened, 0);
-    unavailable = true;
+    assert.equal(counts.opened, 0);
+    counts.unavailable = true;
     try {
       await assert.rejects(prepareLocalSeven(secrets), /008/);
     } finally {
-      unavailable = false;
+      counts.unavailable = false;
     }
-    assert.deepEqual([opened, probes, ended], [1, 1, 1]);
+    assert.deepEqual([counts.opened, counts.probes, counts.ended], [1, 1, 1]);
   });
 async function withApp(fn) {
   const { app, qa, host, port } = await prepareLocalSeven(secrets);
@@ -306,7 +173,7 @@ async function withApp(fn) {
     for (const client of clients) client.disconnect();
     clients.clear();
     await app.close();
-    assert.equal(opened, ended);
+    assert.equal(counts.opened, counts.ended);
   }
 }
 test("本机合成登录和真实组队目录，旧四款、六款与七款客户端分别同步", async () => {
@@ -579,7 +446,7 @@ for (const [game, count, offset] of [
       const teamId = host.teamId;
       assert.equal(host.team.mode, "friends");
       const [keep, decline] = host.invitations;
-      const mixed = await qa.request(offset, { op: "recruit", teamId });
+      const mixed = await qa.request(offset, { op: "recruit", teamId, game });
       assert.equal(mixed.team.publicSlots, count - 3);
       assert.equal(
         (await qa.request(observer, { op: "decline", inviteId: decline.inviteId })).status,

@@ -277,6 +277,35 @@
   transform: rotate(5deg) translateY(5%);
   margin-left: -3%;
 }
+/* 五谷不截断、不叠放，描边隔开本轮用于反制结算的锦囊。 */
+.fh-harvest > .fh-tip,
+.fh-harvest > .fh-flow {
+  display: none;
+}
+.fh-center.fh-harvest .fh-trick {
+  flex: 1;
+  container-type: size;
+  gap: 1%;
+  overflow: auto hidden;
+  justify-content: safe center;
+  padding: 2px 3px;
+}
+.fh-harvest .fh-trick .fh-table-card {
+  flex: none;
+  min-width: 26px;
+  width: min(calc(87cqw / var(--fh-shown)), 62cqh);
+  height: auto;
+  max-height: 96%;
+  max-width: 35%;
+  transform: none;
+  margin: 0;
+}
+.fh-harvest .fh-trick .fh-active-trick {
+  margin-left: 2%;
+  outline: 2px solid var(--fh-gold);
+  outline-offset: 1px;
+  border-radius: 0.48em;
+}
 .fh-trick .fh-virtual > b {
   position: absolute;
   bottom: 0.4em;

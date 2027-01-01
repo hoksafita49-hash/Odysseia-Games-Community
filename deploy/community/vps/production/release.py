@@ -11,7 +11,7 @@ import re
 import tarfile
 
 # 运行依赖与 007 迁移的独立验收摘要。更换依赖时复核运行文件与边，勿自动重签。
-LOCK = '2c380d24eda0f5a9f2e0f2212152d534db57abed74d6b6dec8c268a9ffa5134d'
+LOCK = '68f7b2c383b42c030886f7c508a7de678ff9c8cc0ccea86d24285cdfc7362377'
 VENDOR = '5775533bc4e71a5c320718063060c4bd5422687baa0d6fc3ff4d7862a9ce5238'
 EDGES = 'd35168cc30a368cce234dcf4e3b0bd067c66292fb4718a4b2faaffa7954133aa'
 SCHEMA = 'b341f2c83ca5fc86dbd9ff550f73d6452ec3ac8bd46efd02af14a0c2074619ca'
@@ -22,7 +22,8 @@ ENTRIES = dict(server='apps/server/production-linux.mjs', bot='apps/bot/friend-l
                policy='apps/bot/dist/config/authorization.js')
 MODULES = ('assembly', 'launch-port', 'launch-rooms', 'mahjong-port', 'runtime', 'summary',
            'party', 'fog-port', 'fuse-port')
-SKIP = {'apps/server/src/main.ts', 'apps/bot/src/preview.ts', 'packages/database/src/cli.ts'}
+SKIP = {'apps/server/src/main.ts', 'apps/server/src/seven.ts', 'apps/bot/src/preview.ts',
+        'packages/database/src/cli.ts'}
 EXCLUDE = {'node_modules', 'test', 'tests', '__tests__', 'examples', 'bench', 'benchmarks',
            'benchmark', 'fixtures', 'docs', 'coverage'}
 OPTIONAL = {'pg-native', 'bufferutil', 'utf-8-validate', '@opentelemetry/api', '@node-rs/xxhash'}
