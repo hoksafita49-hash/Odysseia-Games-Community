@@ -304,6 +304,7 @@ export function createCards(released: readonly Game[], origin?: string) {
       return card(
         "📖  第一次组局",
         [
+          "论坛帖内在「游戏」下选「开放状态」。帖主可选「自助开启」或「自助关闭」。",
           "**❶  房主开桌**",
           active.map((id) => `${games[id][0]} ${playerCount(id)}`).join(" · "),
           "从菜单选游戏，点「创建房间」即可在 Discord 组队。",

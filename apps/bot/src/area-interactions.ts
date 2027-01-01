@@ -8,6 +8,7 @@ import type { AreaQuery, BotPorts, GameRequest } from "./live-types.js";
 
 const operations = [
   ["授权", "allow"],
+  ["全论坛开启", "forum"],
   ["移除", "remove"],
   ["排除", "exclude"],
   ["查询", "read"],

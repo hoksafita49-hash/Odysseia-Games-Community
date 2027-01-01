@@ -40,7 +40,7 @@ async function installed() {
   return { ...f, admin, player };
 }
 
-it("新装保留两条面板命令，区域组四项必填字符串 id，列表无参数，复读和复跑均无写入", async () => {
+it("新装保留两条面板命令，区域组五项必填字符串 id，列表无参数，复读和复跑均无写入", async () => {
   const f = await installed();
   const options = children(f.admin);
   expect(options.slice(0, 2)).toEqual(previous);
@@ -53,7 +53,14 @@ it("新装保留两条面板命令，区域组四项必填字符串 id，列表�
     description: expect.stringMatching(/[\u4e00-\u9fff]/),
   });
   const actions = children(group);
-  expect(actions.map((item) => item.name)).toEqual(["授权", "移除", "排除", "查询", "列表"]);
+  expect(actions.map((item) => item.name)).toEqual([
+    "授权",
+    "移除",
+    "排除",
+    "查询",
+    "列表",
+    "全论坛开启",
+  ]);
   for (const item of actions) {
     expect(item.type).toBe(1);
     expect(item.description).toMatch(/[\u4e00-\u9fff]/);
@@ -197,7 +204,7 @@ it("已安装区域组出现陌生子项、改名参数、可选参数、额外�
     const group = children(f.admin)[2];
     if (!group) throw Error();
     const actions = children(group);
-    const list = actions.at(-1);
+    const list = actions.find((item) => item.name === "列表");
     if (!list) throw Error();
     if (extra) actions.push({ type: 1, name: "其他" });
     else list.options = [{ type: 3, name: "id" }];

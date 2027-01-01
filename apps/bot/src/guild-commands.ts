@@ -25,6 +25,12 @@ const definitions = [
   },
 ] as const;
 
+const posts = [
+  ["自助开启", "帖主在当前论坛帖子开启游戏", "open"],
+  ["自助关闭", "帖主关闭当前论坛帖子的自助开放", "close"],
+  ["开放状态", "查看当前论坛帖子的游戏开放状态", "status"],
+] as const;
+
 type Option = {
   type: number;
   name: string;
@@ -33,7 +39,7 @@ type Option = {
   options?: readonly Option[];
 };
 
-function areaGroup(): Option {
+function areaGroup(withForum: boolean): Option {
   const action = (name: string, description: string): Option => ({
     type: 1,
     name,
@@ -57,6 +63,7 @@ function areaGroup(): Option {
       action("排除", "禁止在指定区域使用游戏，优先于授权"),
       action("查询", "查看指定区域的记录及实际生效状态"),
       { type: 1, name: "列表", description: "查看本服已授权或排除的区域" },
+      ...(withForum ? [action("全论坛开启", "由管理组强制开启指定论坛的所有帖子")] : []),
     ],
   };
 }
@@ -87,10 +94,7 @@ function sameOptions(value: unknown, expected: readonly Option[]): boolean {
   });
 }
 
-export function slash(
-  data: Record<string, unknown>,
-  ids: ReadonlyMap<string, string>,
-): Intent | undefined {
+function subcommand(data: Record<string, unknown>, ids: ReadonlyMap<string, string>) {
   if (
     !isId(data.id) ||
     data.type !== 1 ||
@@ -107,12 +111,36 @@ export function slash(
   )
     return;
   const parent = definitions.find((d) => d.name === data.name && ids.get(d.name) === data.id);
-  const action = parent?.actions.find(([name]) => name === sub.name);
+  return parent ? { parent, sub } : undefined;
+}
+
+export function postCommand(data: Record<string, unknown>, ids: ReadonlyMap<string, string>) {
+  const cmd = subcommand(data, ids);
+  if (cmd?.parent.name !== "游戏") return;
+  if (Object.keys(cmd.sub).some((key) => !["type", "name", "options"].includes(key))) return;
+  return posts.find(([name]) => name === cmd.sub.name)?.[2];
+}
+
+export function slash(
+  data: Record<string, unknown>,
+  ids: ReadonlyMap<string, string>,
+): Intent | undefined {
+  const cmd = subcommand(data, ids);
+  const action = cmd?.parent.actions.find(([name]) => name === cmd.sub.name);
   return action ? { op: action[2] } : undefined;
 }
 
 // 启动只核对。显式注册时先核完两个父指令，再逐名新增或修订，永不批量替换。
 export async function guildCommands(rest: Rest, app: string, guild: string, register: boolean) {
+  return syncCommands(rest, app, guild, register ? "register" : "startup");
+}
+
+async function syncCommands(
+  rest: Rest,
+  app: string,
+  guild: string,
+  mode: "register" | "startup" | "verify",
+): Promise<Map<string, string>> {
   if (!isId(app) || !isId(guild)) throw new BotConfigurationError("指令操作必须指定应用和服务器。");
   const path = `/applications/${app}/guilds/${guild}/commands`;
   const all = await rest("GET", path);
@@ -137,11 +165,17 @@ export async function guildCommands(rest: Rest, app: string, guild: string, regi
   const plan = definitions.map(({ name, description, actions }) => {
     const original = actions.map(([sub, text]) => ({ type: 1, name: sub, description: text }));
     const admin = name === "游戏管理";
-    const options = admin ? [...original, areaGroup()] : original;
+    const previous = admin ? [...original, areaGroup(false)] : original;
+    const options = admin
+      ? [...original, areaGroup(true)]
+      : [...original, ...posts.map(([sub, text]) => ({ type: 1, name: sub, description: text }))];
     const matches = all.filter((item) => item.name === name);
     const current = matches[0];
     const id = owned(current, name);
-    const upgrade = admin && !!current && sameOptions(current.options, original);
+    // 上一版的两条指令可分步升级。更早尚无区域组的版本仍要求显式注册。
+    const compatible =
+      current?.description === description && sameOptions(current.options, previous);
+    const upgrade = compatible || (admin && !!current && sameOptions(current.options, original));
     if (
       current &&
       (matches.length !== 1 ||
@@ -152,8 +186,11 @@ export async function guildCommands(rest: Rest, app: string, guild: string, regi
         (!upgrade && !sameOptions(current.options, options)))
     )
       throw conflict();
-    const changed = !current || upgrade || current.description !== description;
-    if (changed && !register) throw conflict();
+    const changed =
+      !current ||
+      current.description !== description ||
+      (upgrade && !(mode === "startup" && compatible));
+    if (changed && mode !== "register") throw conflict();
     return { name, description, options, id, changed, upgrade };
   });
   const ids = new Map<string, string>();
@@ -175,9 +212,9 @@ export async function guildCommands(rest: Rest, app: string, guild: string, regi
     if (!actual) throw conflict();
     ids.set(name, actual);
   }
-  if (plan.some((item) => item.upgrade)) {
+  if (mode === "register" && plan.some((item) => item.upgrade)) {
     // 原指令增补后重新读取全服清单。只核对，不自动补写或改绑。
-    const verified = await guildCommands(rest, app, guild, false);
+    const verified = await syncCommands(rest, app, guild, "verify");
     for (const [name, id] of ids) if (verified.get(name) !== id) throw conflict();
   }
   return ids;

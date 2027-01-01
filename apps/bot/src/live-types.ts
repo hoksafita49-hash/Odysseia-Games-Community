@@ -1,3 +1,4 @@
+import type { AreaRules } from "./access.js";
 import type { AreaOperation } from "./area-directory.js";
 import type { Rest } from "./discord-rest.js";
 export type GameCode = "x1" | "d1" | "m1" | "m2" | "fuse" | "fog";
@@ -150,6 +151,13 @@ export type BotPorts<Result> = {
   enabledGames: readonly GameCode[];
   entryRevision?: () => string | null;
   authorize: (entry: Authorization) => boolean | Promise<boolean>;
+  classifyText?: (parent: unknown, id: string) => Promise<AreaRules>;
+  postArea?: (
+    entry: Authorization,
+    action: "status" | "open" | "close" | "denied",
+    signal: AbortSignal,
+    rest: Rest,
+  ) => Promise<Message | undefined>;
   manageArea?: (
     request: AreaRequest,
     signal: AbortSignal,

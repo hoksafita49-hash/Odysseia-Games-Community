@@ -50,7 +50,7 @@ node deploy/selfhost/manage.mjs up
 node deploy/selfhost/manage.mjs status
 ```
 
-请在自己的服务器中授权游戏区域，再发布常驻面板。游戏配置、密钥和备份不进入源码。部署修改版时，把 `sourceUrl` 指向你自己的完整对应源码，使用 `{revision}` 固定运行版本。
+论坛帖子默认关闭，帖主可用 `/游戏 自助开启` 单独开放。管理组可[设置区域和发布常驻面板](docs/DISCORD.md#4-授权区域和发布面板)。游戏配置、密钥和备份不进入源码。部署修改版时，把 `sourceUrl` 指向你自己的完整对应源码，使用 `{revision}` 固定运行版本。
 
 [配置字段](docs/CONFIG.md) · [数据库、备份与恢复](docs/DATABASE.md) · [更新和回滚](docs/OPERATIONS.md) · [主线保护](docs/GITHUB.md) · [发布流程](docs/RELEASE.md)
 

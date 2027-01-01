@@ -7,6 +7,8 @@ import {
   allowsGuild,
   areaAllowed,
   authorize,
+  authorizedIds,
+  postMember,
   validAreas,
 } from "./access.js";
 import {
@@ -52,13 +54,24 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       !validAreas(data, guildId) ||
       !("applicationId" in data) ||
       data.applicationId !== applicationId ||
-      Object.keys(data).length !== 4
+      Object.keys(data).some(
+        (k) =>
+          ![
+            "applicationId",
+            "guildId",
+            "allowedIds",
+            "excludedIds",
+            "ownerIds",
+            "textIds",
+            "forumIds",
+          ].includes(k),
+      )
     )
       throw invalid();
-    const { allowedIds, excludedIds } = data;
-    const all = [...allowedIds, ...excludedIds];
+    const { applicationId: _, ...rules } = data;
+    const all = [...authorizedIds(data), ...data.excludedIds];
     if (new Set(all).size !== all.length) throw invalid();
-    return { guildId, allowedIds, excludedIds };
+    return rules;
   }
 
   async function check(entry: Entry): Promise<boolean> {
@@ -79,13 +92,45 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       throw Error("无法管理本服区域。");
   }
 
-  async function edit(channelId: string, action: AreaAction) {
-    if (action !== "allow" && action !== "exclude" && action !== "remove")
-      throw Error("区域操作无效。");
-    const desired = action === "remove" ? "unset" : action;
+  type Change = AreaAction | "allowText" | "owner" | "close" | "text";
+  async function edit(channelId: string, action: Change, parentId?: string, signal?: AbortSignal) {
+    const key = {
+      allowText: "textIds",
+      allow: "allowedIds",
+      exclude: "excludedIds",
+      owner: "ownerIds",
+      forum: "forumIds",
+      text: "textIds",
+      remove: null,
+      close: null,
+    } as const;
+    if (!Object.hasOwn(key, action)) throw invalid();
+    function modify(current: AreaRules): AreaRules {
+      const rule = directRule(current, channelId);
+      if (action === "owner" || action === "close") {
+        if (
+          !parentId ||
+          current.excludedIds.includes(parentId) ||
+          current.forumIds?.includes(parentId) ||
+          (rule !== "unset" && rule !== "owner")
+        )
+          return current;
+      }
+      if (action === "text" && !current.allowedIds.includes(channelId)) return current;
+      const group = key[action];
+      if (group ? current[group]?.includes(channelId) : rule === "unset") return current;
+      const next = { ...current };
+      for (const k of ["allowedIds", "excludedIds", "ownerIds", "forumIds", "textIds"] as const) {
+        const list = (current[k] ?? []).filter((x) => x !== channelId);
+        if (group === k) list.push(channelId);
+        if (list.length || k === "allowedIds" || k === "excludedIds") next[k] = list;
+        else delete next[k];
+      }
+      return next;
+    }
     const previous = await read();
-    if (directRule(previous, channelId) === desired) return { rules: previous, changed: false };
-    // 首次读取仅跳过无变化的操作。需要写入时独占临时文件，重读最新快照再决定。
+    if (modify(previous) === previous) return { rules: previous, changed: false };
+    // 所有来源共用同一独占写锁，锁内重查上级排除和管理覆盖。
     let handle: FileHandle;
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -98,17 +143,15 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       let next: AreaRules;
       try {
         const current = await read();
-        if (directRule(current, channelId) === desired) return { rules: current, changed: false };
-        const allowedIds = current.allowedIds.filter((id) => id !== channelId);
-        const excludedIds = current.excludedIds.filter((id) => id !== channelId);
-        if (action === "allow") allowedIds.push(channelId);
-        if (action === "exclude") excludedIds.push(channelId);
-        next = { guildId, allowedIds, excludedIds };
+        next = modify(current);
+        if (current === next) return { rules: current, changed: false };
+        signal?.throwIfAborted();
         await handle.writeFile(`${JSON.stringify({ applicationId, ...next })}\n`);
         await handle.sync();
       } finally {
         await handle.close();
       }
+      signal?.throwIfAborted();
       await rename(pending, file);
       committed = true;
       return { rules: next, changed: true };
@@ -121,7 +164,17 @@ export function areaStore(directory: string, applicationId: string, guildId: str
 
   async function update(entry: Entry, action: AreaAction): Promise<AreaRules> {
     checkManager(entry);
-    return (await edit(entry.channelId, action)).rules;
+    if (
+      !["allow", "exclude", "remove", "forum"].includes(action) ||
+      (action === "forum" && entry.channelType !== 15)
+    )
+      throw invalid();
+    return (
+      await edit(
+        entry.channelId,
+        action === "allow" && entry.channelType === 0 ? "allowText" : action,
+      )
+    ).rules;
   }
 
   // 入口证明只绑定交互位置。另按请求的原始字符串 ID 核准目标与父级，不能改写入口证明。
@@ -135,7 +188,12 @@ export function areaStore(directory: string, applicationId: string, guildId: str
     checkManager(entry);
     const area = describeArea(guildId, targetId, target, parent);
     if (action === "read") return areaStatus(await read(), area, action, false);
-    const { rules, changed } = await edit(area.id, action);
+    if (!["allow", "exclude", "remove", "forum"].includes(action)) throw invalid();
+    if (action === "forum" && area.kind !== "forum") throw Error("请选择论坛频道。");
+    const { rules, changed } = await edit(
+      area.id,
+      action === "allow" && area.kind === "text" ? "allowText" : action,
+    );
     return areaStatus(rules, area, action, changed);
   }
 
@@ -150,5 +208,43 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       return false;
     }
   }
-  return { read, authorize: check, update, manage, allowed };
+  async function classifyText(parent: unknown, parentId: string) {
+    if (describeArea(guildId, parentId, parent).kind !== "text") throw invalid();
+    return (await edit(parentId, "text")).rules;
+  }
+  async function post(
+    entry: Entry,
+    action: "open" | "close" | "status",
+    target: unknown,
+    parent: unknown,
+    signal: AbortSignal,
+  ) {
+    const area = describeArea(guildId, entry.channelId, target, parent);
+    signal.throwIfAborted();
+    if (
+      !["open", "close", "status"].includes(action) ||
+      !area.parentId ||
+      entry.guildId !== guildId ||
+      area.kind !== "post" ||
+      area.parentId !== entry.parentId ||
+      !postMember(entry, action !== "status") ||
+      !target ||
+      typeof target !== "object" ||
+      !("owner_id" in target) ||
+      !isId(target.owner_id)
+    )
+      throw invalid();
+    const owner = target.owner_id === entry.actorId;
+    if (action !== "status" && !owner) throw invalid();
+    const { rules, changed } =
+      action === "status"
+        ? { rules: await read(), changed: false }
+        : await edit(area.id, action === "open" ? "owner" : "close", area.parentId, signal);
+    return {
+      ...areaStatus(rules, area, "read", changed),
+      owner,
+      forced: rules.forumIds?.includes(area.parentId) === true,
+    };
+  }
+  return { read, authorize: check, update, manage, allowed, post, classifyText };
 }

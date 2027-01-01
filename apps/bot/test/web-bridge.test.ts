@@ -35,7 +35,8 @@ function setup() {
   const state = {
     rules: {
       guildId: "20",
-      allowedIds: ["30", "32", "33", "34", "35"],
+      allowedIds: ["32", "33", "35"],
+      textIds: ["30"],
       excludedIds: ["34"],
     } as AreaRules,
     revision: "normal",
@@ -190,6 +191,24 @@ function batch(expiresAt: number, via: string) {
     invitations: [{ targetId: "52", inviteId: invite.inviteId, expiresAt: expiresAt * 1000 }],
   };
 }
+it("网页只列自助开放的本帖，论坛普通授权不能代替帖主，关闭或排除立即拒绝新证明", async () => {
+  const f = setup();
+  const query = { actorId: "51", source: { guildId: "20", channelId: "33", parentId: "32" } };
+  const proof = () => dispatchWeb(f.bridge, "20", "/proof", query, signal);
+  const list = async () => (await f.bridge.getVisibleAreas("51", signal)).map((a) => a.id);
+  const base = { guildId: "20", allowedIds: ["32"], excludedIds: [] };
+  f.state.rules = base;
+  expect(await list()).toEqual([]);
+  expect(await proof()).toEqual({ ok: false });
+  f.state.rules = { ...base, ownerIds: ["33"] };
+  expect(await list()).toEqual(["33"]);
+  expect(await proof()).toMatchObject({ ok: true, area: { id: "33" } });
+  f.state.rules = { ...base, allowedIds: [], ownerIds: ["33"], excludedIds: ["32"] };
+  expect(await list()).toEqual([]);
+  expect(await proof()).toEqual({ ok: false });
+  f.state.rules = base;
+  expect(await proof()).toEqual({ ok: false });
+});
 it("本机列表和证明只返回区域，目标撤组、客户端自报身份字段和跨服位置拒绝", async () => {
   const f = setup();
   const list = await dispatchWeb(

@@ -6,6 +6,7 @@ import { createFriendCards, type FriendResult, friendGames, privateInvitation } 
 import { isId } from "./config.js";
 import { record } from "./discord-rest.js";
 import type { BotPorts, CardRequest, GameRequest } from "./live-types.js";
+import { postInteractions } from "./post-interactions.js";
 import { discordSocket, privatePolicy } from "./private-policy.js";
 
 // 仅向本机房间服务发送业务意图。身份凭据、Discord 原始消息、交互令牌均不进入该通道。
@@ -84,6 +85,8 @@ export function friendPorts(): BotPorts<FriendResult> {
     origin,
     ...createFriendCards(friendGames, origin),
     authorize: areas.authorize,
+    classifyText: areas.classifyText,
+    postArea: postInteractions(areas),
     manageArea: areaInteractions(areas, callRoom),
     game: { request: callRoom },
     cards: {

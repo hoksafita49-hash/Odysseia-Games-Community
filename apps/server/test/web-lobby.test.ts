@@ -283,6 +283,64 @@ it("等候桌原区在末席检查期间移除，保留原席和此前准备但�
   await t.ready(1, true);
   expect(t.starts()).toBe(1);
 });
+it("帖子关闭后拒绝原邀请和新组队，原有等待席不自动开局", async () => {
+  const t = await fixture();
+  const roomId = await t.open(0, "m1", "public");
+  await t.get(1);
+  await t.get(2);
+  const targetId = await t.search(0, 2);
+  await t.send(0, roomId, [await t.search(0, 1)]);
+  const inviteId = (await t.get(1)).inbox[0]?.inviteId;
+  expect(inviteId).toBeTruthy();
+  const before = structuredClone(t.records.get(roomId));
+  t.block();
+  refused(await t.request(1, cmd("accept", { inviteId })), "UNAUTHORIZED");
+  refused(await t.request(2, cmd("quick", { game: "m1" })), "UNAUTHORIZED");
+  refused(
+    await t.request(0, cmd("invite", { roomId, targetIds: [targetId], via: "web" })),
+    "UNAUTHORIZED",
+  );
+  expect((await t.bot(1, "join")).status).toBe("forbidden");
+  expect((await t.bot(0, "invite", { targetId: code(2) })).status).toBe("forbidden");
+  expect((await t.bot(2, "create", { game: "x1" })).status).toBe("forbidden");
+  await t.ready(0, true);
+  expect(t.records.get(roomId)).toEqual(before);
+  expect(t.seat(1)).toBeNull();
+  expect(t.seat(2)).toBeNull();
+});
+it("帖子关闭后在局可继续、停启后恢复原席并结算，不再开局或换游戏", async () => {
+  const t = await fixture();
+  const roomId = await t.open(0, "x1", "public");
+  await t.get(1, cmd("quick", { game: "x1" }));
+  await t.ready(0);
+  await t.ready(1);
+  const { gameId, frame } = t.view(0);
+  t.block();
+  await t.act(frame.view.red, { type: "move", from: "h2", to: "e2" });
+  const { stateVersion } = t.view(0);
+  const boards = [0, 1].map((i) => structuredClone(t.view(i).frame.view));
+  await t.restart();
+  for (const i of [0, 1]) await t.ctx(i).arrived();
+  for (const i of [0, 1]) {
+    expect(t.view(i)).toMatchObject({ roomId, gameId, self: i, phase: "playing", stateVersion });
+    expect(t.view(i).frame.view).toEqual(boards[i]);
+  }
+  await t.act(0, { type: "resign" });
+  expect(t.view(0)).toMatchObject({ phase: "finished", summary: "本局落败" });
+  expect(t.view(1)).toMatchObject({ phase: "finished", summary: "本局获胜" });
+  for (const i of [0, 1]) await t.ready(i, true);
+  expect(await t.confirm(0, { type: "change", game: "d1", accept: true })).toMatchObject({
+    ok: false,
+    code: "ROOM_UNAVAILABLE",
+  });
+  for (const i of [0, 1])
+    expect(t.view(i)).toMatchObject({
+      roomId,
+      gameId,
+      phase: "finished",
+      summary: i === 0 ? "本局落败" : "本局获胜",
+    });
+});
 it("在局后联系人证明到期仍按本人可见桌计数，不附带跨区或无权查看的私人桌", async () => {
   const t = await fixture();
   await t.open(0, "x1", "public");
