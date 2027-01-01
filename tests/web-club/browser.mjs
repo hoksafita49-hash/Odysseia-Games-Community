@@ -123,7 +123,10 @@ async function friends(host, phone, observer, title, regionName) {
   await leave(phone);
   await turn(phone, false);
   await waiting(host, title, "好友桌", 1);
+  // 座位先更新，邀请余位和房主菜单随后同步。等离桌成员消失且空位恢复后再定位按钮。
   const manage = team(host).locator(".team-manage");
+  await expect(manage.locator("li")).toHaveCount(0);
+  await expect(query).toBeEnabled();
   await open(host, manage);
   await press(host, button(manage, "解散房间"));
   await press(host, button(host.page.getByRole("dialog"), "确认解散房间"));
