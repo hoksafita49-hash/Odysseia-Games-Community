@@ -2,18 +2,25 @@
 
 [返回项目首页](../README.md) · [项目许可](../LICENSE) · [第三方声明](../THIRD_PARTY_NOTICES.md)
 
-本项目的插画、纹理与表情采用 [AGPL-3.0-only](../LICENSE)。可编辑的图形源放在 [scripts/art](../scripts/art/)。这些图由编程助手协助从头编写，用路径、几何形状、渐变和固定种子的纹理绘制。生成过程不读取旧图、网络图库、字体轮廓或外部模型。第三方图标保留各自的许可和署名。
+本项目的插画、纹理与表情采用 [AGPL-3.0-only](../LICENSE)。登录与大厅直接读取项目所有者确认可按同一许可分发的原始版画图集。其余可编辑的图形源放在 [scripts/art](../scripts/art/)。这些程序绘图，用路径、几何形状、渐变和固定种子的纹理绘制。生成过程不读取旧图、网络图库、字体轮廓或外部模型。第三方图标保留各自的许可和署名。
 
 [交互原型](design/d/index.html)仅供本地界面回归，包含虚构余额、榜单和早期派对规则。实际功能请以六款游戏构建和[规则说明](GAMES.md)为准。
 
-## 修改插画
+## 视觉设计保护
 
-[绘图工具](../scripts/art/draw.mjs)提供路径、裁切、画笔与排版函数。[渲染脚本](../scripts/art/render.mjs)把同一组绘图源输出为 3 张 PNG、7 张 WebP 和 22 张 SVG。下表中网页文件的起点是 [apps/web/src](../apps/web/src/)。
+未经项目所有者本人明确同意，任何开发者、协作窗口或自动化任务都不得改变定稿美术、配色、风格与布局。登录、游戏封面、牌桌、角色、牌面、棋子、表情、图标和 Bot 面板等均适用。开源、授权核查、重构、性能优化和移动适配不能作为换画依据。发现问题时保留原件，提交依据和方案供所有者决定。保持既定视觉的遮挡、错位、显示或响应式修复可以继续。美术变更 PR 必须附前后对比图，并经所有者本人明确确认才可合并。
+
+《烽火三国》以交付的 101 件美术和五人、八人牌桌设计为基准，包括武将、卡牌、身份、牌背和五个战场。转码和适配须保持内容、画质与实际观感，检查详情全图与牌桌取景，避免拉伸和不当裁切。
+
+## 图集与绘图源
+
+[绘图工具](../scripts/art/draw.mjs)提供路径、裁切、画笔与排版函数。[渲染脚本](../scripts/art/render.mjs)把同一组绘图源输出为 3 张 PNG、6 张 WebP 和 22 张 SVG，另行校验登录与大厅共用的原始 WebP。下表中网页文件的起点是 [apps/web/src](../apps/web/src/)。
 
 | 界面 | 绘图源 | 输出与排布 |
 | --- | --- | --- |
 | Bot 组队面板 | [横幅和标题描线](../scripts/art/banner.mjs) | [panel-banner.png](../apps/bot/assets/panel-banner.png)，1280 × 360 |
-| 网页登录、大厅、设计原型 | [六幅版画和头像](../scripts/art/posters.mjs) | [prints.webp](../apps/web/src/prints.webp) 与 [print-covers.png](design/lobby/print-covers.png) 均为 2700 × 1350。两列三排，依次是骗子酒馆、炸弹猫、斗地主、象棋、大众麻将、四川麻将。[stage-art.png](design/lobby/stage-art.png) 横排六位桌友 |
+| 网页登录与大厅 | [项目原始版画图集](../apps/web/src/prints.webp) | 1774 × 887，639038 字节。两列三排，依次为骗子酒馆、炸弹猫、斗地主、中国象棋、大众麻将、四川麻将。登录三张扑克牌取自同一文件，禁止从原型重建 |
+| 设计原型 | [原型插画与头像](../scripts/art/posters.mjs) | [print-covers.png](design/lobby/print-covers.png) 为 2700 × 1350，[stage-art.png](design/lobby/stage-art.png) 横排六位桌友。仅供原型使用 |
 | 棋桌与牌桌 | [湖、竹、毡面与木纹](../scripts/art/land.mjs)、[亭台和海港](../scripts/art/scenes.mjs) | [landscape](../apps/web/src/landscape/) 下的 `lake.webp`、`bamboo.webp`、`felt.svg`，以及 `xiangqi-v2-walnut.svg`、`xiangqi-v2-pines.svg` |
 | 麻将动作 | [十六种光纹](../scripts/art/mahjong.mjs) | `landscape/art0.webp` 至 `art3.webp`，每张图按左上、右上、左下、右下切为四格。游戏另绘中文题字 |
 | 骗子酒馆 | [港景](../scripts/art/scenes.mjs)、[角色](../scripts/art/portraits.mjs)、[牌面](../scripts/art/cards.mjs) | [fog-harbor](../apps/web/src/fog-harbor/) 下的 `harbor.svg`、`portraits.svg`、`cards.svg`。牌面依次为日、月、星、魔术师和牌背 |
@@ -33,6 +40,15 @@
 - 57 份 Lucide 图标含源自 Feather 的图形。[网页组件](../packages/ui/src/icons/)保留 [ISC](../packages/ui/src/icons/LICENSE) 和 [MIT](../packages/ui/src/icons/LICENSE-Feather) 声明，[设计原型](design/d/icons/)也保留 [ISC](design/d/icons/LICENSE) 和 [MIT](design/d/icons/LICENSE-Feather) 声明。版本及核对方法见[来源记录](licenses/SOURCES.md)。
 - [网页音效](../apps/web/src/sound.ts)用 Web Audio 在设备上合成短提示音。[交互原型的音频脚本](design/d/audio.js)另含程序合成音效与默认关闭的循环配乐，语音播报使用浏览器提供的本地声音。仓库不附带录音、音色库、视频或动画媒体文件。
 
+## 登录与大厅实装对照
+
+| 视口 | 登录改前 | 登录恢复后 | 恢复后的大厅 |
+| --- | --- | --- | --- |
+| 桌面 | [旧图](images/before-login-desktop.png) | [登录](images/login-desktop.png) | [大厅](images/lobby-desktop.png) |
+| 手机 | [旧图](images/before-login-mobile.png) | [登录](images/login-mobile.png) | [大厅](images/lobby-mobile.png) |
+
+使用合成数据，保留现有登录交互、游戏顺序和响应式布局。原型使用独立图集。
+
 ## 本地生成与检查
 
 按[项目首页](../README.md)安装依赖，在仓库根目录准备工作区构建产物和 Playwright 的 Chromium。机器上需要能显示简体中文的字体。
@@ -44,7 +60,7 @@ node scripts/art/render.mjs --check
 node scripts/screenshots.mjs --check
 ```
 
-修改绘图源后运行 `node scripts/art/render.mjs --write` 重建 32 份美术文件。它会检查图像能否解码、是否完全透明，以及 Web 构建是否仍按预期内联小图。美术检查按字节比对本机渲染结果，Chromium 版本、图像编码器和平台差异都可能影响输出。
+运行 `node scripts/art/render.mjs --write` 只在 `.cache/art-review/` 生成 31 份候选预览，不覆盖仓库中的正式资源。两种模式均按 SHA-256 核对登录与大厅图集，CI 同时检查 Git 索引中的文件。它会检查图像能否解码、是否完全透明，以及 Web 构建是否仍按预期内联小图。美术检查按字节比对本机渲染结果，Chromium 版本、图像编码器和平台差异都可能影响输出。
 
 [截图脚本](../scripts/screenshots.mjs)在内存中打包[演示入口](../scripts/art/gallery.mjs)，只用本地页面和合成样本。大厅展示示例人数，四款棋桌与牌桌采用 [TableDemo](../apps/web/test/TableDemo.vue) 场景，炸弹猫和骗子酒馆取本地引擎生成的本人视图。无需登录、开服或连接 Discord。
 
