@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 import importlib.util
 import io
+from itertools import combinations
 import json
 import os
 from pathlib import Path
@@ -74,6 +75,42 @@ class Archive(unittest.TestCase):
 
     def cycle(self):
         return d.execute(self.b, self.aes, self.source, self.drills, ['cycle'])
+
+    def test_optional_area_lists_roundtrip_independently(self):
+        extra = {'ownerIds': ['701'], 'forumIds': ['702'], 'textIds': ['703']}
+        for count in range(len(extra) + 1):
+            for fields in combinations(extra, count):
+                with self.subTest(fields=fields):
+                    rules = json.loads(RULES)
+                    rules.update({name: extra[name] for name in fields})
+                    text = json.dumps(rules, separators=(',', ':'))
+                    (self.source/d.AREAS).write_bytes(text.encode('utf8'))
+                    code, digest = self.cycle()
+                    result = d.drill(self.b, self.aes, '1001', code, digest, self.drills)
+                    self.assertEqual(result[d.AREAS], text)
+        self.assertFalse(list(self.drills.iterdir()))
+
+    def test_area_lists_reject_invalid_or_repeated_ids(self):
+        fields = ('allowedIds', 'excludedIds', 'ownerIds', 'forumIds', 'textIds')
+        rules = dict.fromkeys(fields, [])
+        rules.update(applicationId=d.APP, guildId=d.GUILD)
+        def validate(config):
+            d.validate({d.AREAS: json.dumps(config)})
+        validate(rules)
+        validate(dict(rules, ownerIds=['18446744073709551615']))
+        for key in fields:
+            for value in (None, '1', {}, [1], ['0'], ['01'], ['-1'], ['18446744073709551616'],
+                          ['1', '1']):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    validate({**rules, key: value})
+        for left, right in combinations(fields, 2):
+            with self.subTest(pair=(left, right)), self.assertRaises(ValueError):
+                validate({**rules, left: ['123'], right: ['123']})
+        for key in ('allowedIds', 'excludedIds', 'guildId', 'applicationId'):
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate({k:v for k,v in rules.items() if k != key})
+        with self.assertRaises(ValueError):
+            validate(dict(rules, unknownIds=[]))
 
     def test_only_area_and_permanent_bindings_roundtrip(self):
         (self.source/f'{d.PREFIX}-999.panel').touch()

@@ -98,7 +98,7 @@ it("反馈区分本级记录和实际状态，移除后仍继承时提示单独�
     "<#202>",
   ])
     expect(blocked).toContain(value);
-  const inherited = { ...rules, allowedIds: ["202"], excludedIds: [] };
+  const inherited = { ...rules, allowedIds: [], forumIds: ["202"], excludedIds: [] };
   const parent = JSON.stringify(areaFeedback(areaStatus(inherited, areas[1], "read", false)));
   expect(parent).toContain("下属帖子");
   expect(parent).not.toContain("允许游戏及发布面板");
@@ -114,6 +114,14 @@ it("反馈区分本级记录和实际状态，移除后仍继承时提示单独�
   );
 });
 
+it("管理列表与单帖查询同时显示帖主来源和上级排除", () => {
+  const opened = { ...rules, allowedIds: [], ownerIds: ["204"] };
+  const status = areaStatus(opened, areas[3], "read", false);
+  for (const message of [areaList({ ...list, rules: opened }), areaFeedback(status)]) {
+    expect(JSON.stringify(message)).toContain("帖主自助开启");
+    expect(JSON.stringify(message)).toMatch(/上级已?排除/);
+  }
+});
 it("列表按类型及排除分区，保留未核实记录，拒绝跨服资料并隔离名称中的提及", () => {
   const body = JSON.stringify(areaList(list));
   for (const fragment of [

@@ -4,13 +4,14 @@ import { areaAction } from "./area-panel.js";
 import { isId } from "./config.js";
 import { deliverBatch, directArea, directInvite, directSwitch } from "./delivery.js";
 import { type Rest, record } from "./discord-rest.js";
-import { slash } from "./guild-commands.js";
+import { postCommand, slash } from "./guild-commands.js";
 import { createReplayGuard } from "./interactions.js";
 import { invitationCleanup } from "./invitation-cleanup.js";
 import type { Authorization, BotPorts, ComponentData, Intent, Message } from "./live-types.js";
 import { decodeLobby, invitees } from "./lobby.js";
 import { deferPrivate } from "./messages.js";
 import { panelBinding } from "./panel-binding.js";
+import { postButton } from "./post-interactions.js";
 import { currentRoles, interactionArea, targetProof } from "./proof.js";
 import { recruitment } from "./recruitment.js";
 import { cardAction, offer, targeted } from "./target-card.js";
@@ -254,6 +255,7 @@ export function liveInteractions<Result>(
       return;
     // 其他指令（包括公告）不截取、不应答。禁止全局同名指令和私信冒充服内入口。
     let intent: Intent | undefined;
+    let post: ReturnType<typeof postCommand>;
     let region: ReturnType<typeof regionCommand>;
     let change: ReturnType<typeof areaAction>;
     let card: ReturnType<typeof cardAction>;
@@ -270,6 +272,7 @@ export function liveInteractions<Result>(
         ids.get(data.name) !== data.id
       )
         return;
+      post = postCommand(data, ids);
       region = regionCommand(data);
       intent = region ? { op: "admin" } : slash(data, ids);
     } else if (event.type === 3 && record(event.message)) {
@@ -277,7 +280,9 @@ export function liveInteractions<Result>(
       if (input) {
         card = cardAction(input, event.message, app, channel, actor);
         change = areaAction(input);
-        if (card !== undefined) {
+        if (input.component_type === 2 && input.custom_id === postButton(channel)) {
+          if (await bound(event.message, actor, channel, true)) post = "open";
+        } else if (card !== undefined) {
           if (ports.cards && card) intent = { op: card.op === "sendInvite" ? "invite" : "join" };
         } else if (change) {
           if (await bound(event.message, actor, channel, true)) intent = { op: "admin" };
@@ -385,6 +390,39 @@ export function liveInteractions<Result>(
         data.options[0]?.name === "区域"
       )
         return notice("invalid", "请输入目标的数字 ID。请勿粘贴频道链接或名称。");
+      if (post) {
+        const roles = member?.roles;
+        if (
+          !ports.postArea ||
+          !Array.isArray(roles) ||
+          !roles.every(isId) ||
+          member?.pending ||
+          !guard.click(`${actor}:${channel}:post:${post}`, performance.now())
+        )
+          return notice("denied", "请确认本服资格，稍后重试。");
+        const area = await interactionArea(
+          rest,
+          guild,
+          channel,
+          actor,
+          event.channel,
+          member?.permissions,
+        );
+        if (!area || signal.aborted) return notice("denied", denied);
+        const response = await ports.postArea(
+          {
+            ...area.entry,
+            channelType: area.channelType,
+            proof: area.proof,
+            roleIds: roles,
+            op: "panel",
+          },
+          post,
+          signal,
+          rest,
+        );
+        return payload(response ?? notice("denied", denied), ports.origin);
+      }
       if (!intent || (intent.game !== undefined && !ports.enabledGames.includes(intent.game)))
         return notice("expired", expired);
       if (
@@ -422,7 +460,21 @@ export function liveInteractions<Result>(
         op: watching ? "spectate" : watchSetting(op) ? "team" : op,
         roleIds: roles,
       };
-      if ((await ports.authorize(auth)) !== true) return notice("denied", denied);
+      if ((await ports.authorize(auth)) !== true) {
+        if (
+          !ports.postArea ||
+          (channelType !== 11 && channelType !== 12) ||
+          op === "admin" ||
+          member?.pending
+        )
+          return notice("denied", denied);
+        const info = await ports.postArea(auth, "denied", signal, rest);
+        if (info)
+          return direct || op === "publish"
+            ? notice("denied", denied)
+            : payload(info, ports.origin);
+        if ((await ports.authorize(auth)) !== true) return notice("denied", denied);
+      }
       if (signal.aborted || ports.allowsGuild(guild) !== true) return notice("denied", denied);
       const query = region ?? change;
       const key =
@@ -786,13 +838,15 @@ export function liveInteractions<Result>(
     const reply = await Promise.race([work, deadline]).catch(() =>
       notice(
         "failed",
-        card?.op === "sendInvite"
-          ? "无法确认发送结果，请先核对当前位置。不会自动重发或改用私信。"
-          : intent?.op === "admin"
-            ? "暂时无法确认区域设置，请重新打开管理面板核对。"
-            : event.type === 2 && data.name === "游戏管理"
-              ? "无法确认面板状态，请核对原消息及频道权限后重试。"
-              : unavailable,
+        post
+          ? "暂时无法核对本帖设置，请稍后使用 /游戏 开放状态 查询。"
+          : card?.op === "sendInvite"
+            ? "无法确认发送结果，请先核对当前位置。不会自动重发或改用私信。"
+            : intent?.op === "admin"
+              ? "暂时无法确认区域设置，请重新打开管理面板核对。"
+              : event.type === 2 && data.name === "游戏管理"
+                ? "无法确认面板状态，请核对原消息及频道权限后重试。"
+                : unavailable,
       ),
     );
     if (stop.aborted) return;

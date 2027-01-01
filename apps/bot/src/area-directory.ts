@@ -8,12 +8,12 @@ export type Area = Readonly<{
   kind: "text" | "forum" | "thread" | "post";
   parentId?: string;
 }>;
-export type AreaOperation = "read" | "allow" | "exclude" | "remove";
+export type AreaOperation = "read" | "forum" | "allow" | "exclude" | "remove";
 export type AreaStatus = Readonly<{
   area: Area;
   action: AreaOperation;
   changed: boolean;
-  rule: "allow" | "exclude" | "unset";
+  rule: "allow" | "owner" | "forum" | "exclude" | "unset";
   allowed: boolean;
   source: "self" | "parent" | "default";
 }>;
@@ -67,7 +67,9 @@ export function describeArea(
 
 export function directRule(rules: AreaRules, id: string): AreaStatus["rule"] {
   if (rules.excludedIds.includes(id)) return "exclude";
-  return rules.allowedIds.includes(id) ? "allow" : "unset";
+  if (rules.ownerIds?.includes(id)) return "owner";
+  if (rules.forumIds?.includes(id)) return "forum";
+  return rules.allowedIds.includes(id) || rules.textIds?.includes(id) ? "allow" : "unset";
 }
 
 // 本级记录与实际生效状态分开显示。上级排除时，本级允许也不能开放。
@@ -80,11 +82,13 @@ export function areaStatus(
   if (area.guildId !== rules.guildId) throw Error("区域归属不一致。");
   const rule = directRule(rules, area.id);
   const parent = area.parentId ? directRule(rules, area.parentId) : "unset";
-  const allowed = areaAllowed(rules, area.parentId ? [area.id, area.parentId] : [area.id]);
+  const allowed =
+    areaAllowed(rules, area.parentId ? [area.id, area.parentId] : [area.id]) ||
+    (area.kind === "thread" && rule !== "exclude" && parent === "allow");
   const source =
-    rule === "exclude" || (rule === "allow" && allowed)
+    rule === "exclude" || (rule !== "unset" && allowed)
       ? "self"
-      : parent !== "unset"
+      : parent === "exclude" || allowed
         ? "parent"
         : "default";
   return { area, action, changed, rule, allowed, source };

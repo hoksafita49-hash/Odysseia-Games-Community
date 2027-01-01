@@ -69,10 +69,16 @@ def validate(files):
         need(isinstance(value, str))
         if name == AREAS:
             data = json.loads(value, object_pairs_hook=unique)
-            need(isinstance(data, dict) and set(data) == {'guildId','applicationId','allowedIds','excludedIds'}
-                 and data['guildId'] == GUILD and data['applicationId'] == APP
-                 and isinstance(data['allowedIds'], list) and isinstance(data['excludedIds'], list))
-            ids = data['allowedIds'] + data['excludedIds']
+            required = {'guildId', 'applicationId', 'allowedIds', 'excludedIds'}
+            optional = {'ownerIds', 'forumIds', 'textIds'}
+            need(isinstance(data, dict) and required <= set(data) <= required | optional
+                 and data['guildId'] == GUILD and data['applicationId'] == APP)
+            # 旧档和部分新增字段均原样归档，不补写缺省列表。
+            ids = []
+            for key in ('allowedIds', 'excludedIds', *optional):
+                values = data.get(key, [])
+                need(isinstance(values, list))
+                ids.extend(values)
             need(all(map(identifier, ids)) and len(ids) == len(set(ids)))
         else:
             match = PANEL.fullmatch(name)

@@ -1,4 +1,4 @@
-import type { AreaRules } from "./access.js";
+import { type AreaRules, authorizedIds } from "./access.js";
 import { palette } from "./appearance.js";
 import { type Area, type AreaStatus, areaStatus } from "./area-directory.js";
 import type { ComponentData, Message } from "./live-types.js";
@@ -6,7 +6,7 @@ import type { ComponentData, Message } from "./live-types.js";
 type Summary = { guildName: string; rules: AreaRules };
 type Navigation = { view: "overview" } | { view: "list"; page: number };
 const kinds = { text: "文字频道", forum: "论坛频道", thread: "子区", post: "论坛帖子" };
-const policy = "默认不开放游戏。子区和帖子继承上级授权，任一级排除均优先。";
+const policy = "默认不开放游戏。文字子区继承授权。论坛帖子由帖主自助开启或管理组授权，排除优先。";
 const pageSize = 6;
 
 // 名称来自外部元数据，不允许它构造原生提及、链接或伪造换行。ID 另取自已核准的记录。
@@ -20,7 +20,7 @@ function label(value: string, limit = 64) {
 }
 
 function counts(rules: AreaRules) {
-  return `已授权 **${rules.allowedIds.length}**   ·   已排除 **${rules.excludedIds.length}**`;
+  return `已授权 **${authorizedIds(rules).length}**   ·   已排除 **${rules.excludedIds.length}**`;
 }
 
 function button(label: string, page?: number, disabled = false) {
@@ -81,7 +81,7 @@ export function areaPanel(
           {
             name: "🧭  管理区域",
             value:
-              "使用 `/游戏管理 区域`，选择 **授权、排除、移除或查询**，再填目标 ID。\n在目标帖子使用 `/游戏管理 发布面板`，可发布或刷新原面板。",
+              "使用 `/游戏管理 区域`，选择 **授权、排除、移除、查询或全论坛开启**，再填目标 ID。\n在目标帖子使用 `/游戏管理 发布面板`，可发布或刷新原面板。",
           },
         ],
         footer: { text: "仅你可见  ·  默认关闭，排除优先" },
@@ -95,21 +95,28 @@ export function areaFeedback(status: AreaStatus): Message {
   const { area, action, allowed, rule, source, changed } = status;
   const title = {
     allow: "区域已授权",
+    forum: "已强制开放全论坛",
     exclude: "区域已排除",
     remove: "已移除本级记录",
     read: "区域查询",
   };
-  const local = { allow: "已授权", exclude: "已排除", unset: "未设置" };
+  const local = {
+    forum: "全论坛开启",
+    owner: "帖主自助开启",
+    allow: "已授权",
+    exclude: "已排除",
+    unset: "未设置",
+  };
   const origin =
     source === "parent"
       ? `继承上级 <#${area.parentId}> 的${allowed ? "授权" : "排除"}`
       : source === "self"
-        ? "本级直接设置"
+        ? `${local[rule]} · 本级直接设置`
         : "未命中授权，按默认策略关闭";
   const hint =
     action === "remove" && allowed
       ? "移除后仍继承上级授权。如需关闭此处，请单独排除该区域。"
-      : rule === "allow" && !allowed
+      : (rule === "allow" || rule === "owner") && !allowed
         ? "上级已排除。本级授权保留，但不会开放游戏。"
         : action !== "read" && !changed
           ? "记录无变化，未重复写入。"
@@ -129,7 +136,9 @@ export function areaFeedback(status: AreaStatus): Message {
             value: !allowed
               ? "禁止游戏及发布面板"
               : area.kind === "forum"
-                ? "下属帖子继承授权，可在未排除的帖子中游戏、发布面板"
+                ? rule === "forum"
+                  ? "下属帖子继承授权，可在未排除的帖子中游戏、发布面板"
+                  : "普通论坛授权不开放下属帖子。需要全开时使用「全论坛开启」。"
                 : "允许游戏及发布面板",
             inline: true,
           },
@@ -145,17 +154,10 @@ export function areaFeedback(status: AreaStatus): Message {
 // 只取当页 ID，列表和元数据查询使用同一份本服规则快照。
 export function areaPage(rules: AreaRules, page: number) {
   if (!Number.isSafeInteger(page) || page < 0) throw Error("区域页码无效。");
-  const count = rules.allowedIds.length + rules.excludedIds.length;
-  const pages = Math.max(1, Math.ceil(count / pageSize));
+  const entries = [...authorizedIds(rules), ...rules.excludedIds];
+  const pages = Math.max(1, Math.ceil(entries.length / pageSize));
   const current = Math.min(page, pages - 1);
-  const start = current * pageSize;
-  const ids = rules.allowedIds.slice(start, start + pageSize);
-  ids.push(
-    ...rules.excludedIds.slice(
-      Math.max(0, start - rules.allowedIds.length),
-      Math.max(0, start + pageSize - rules.allowedIds.length),
-    ),
-  );
+  const ids = entries.slice(current * pageSize, (current + 1) * pageSize);
   return { page: current, pages, ids };
 }
 
@@ -177,8 +179,15 @@ export function areaList(input: Summary & { areas: readonly Area[]; page: number
   for (const id of ids) {
     const area = byId.get(id);
     const excluded = rules.excludedIds.includes(id);
+    const labelSource = rules.ownerIds?.includes(id)
+      ? " · 帖主自助开启"
+      : rules.forumIds?.includes(id)
+        ? " · 全论坛开启"
+        : excluded
+          ? ""
+          : " · 管理组授权";
     if (!area) {
-      sections[excluded ? "排除区域" : "待核实"].push(`ID \`${id}\` · 资料暂不可用`);
+      sections[excluded ? "排除区域" : "待核实"].push(`ID \`${id}\`${labelSource} · 资料暂不可用`);
       continue;
     }
     const group = excluded
@@ -190,7 +199,7 @@ export function areaList(input: Summary & { areas: readonly Area[]; page: number
           : "子区和帖子";
     const blocked = !excluded && !areaStatus(rules, area, "read", false).allowed;
     sections[group].push(
-      `<#${id}>${excluded || area.parentId ? ` · ${kinds[area.kind]}` : ""}  \`${id}\`${blocked ? " · 上级排除" : ""}`,
+      `<#${id}>${excluded || area.parentId ? ` · ${kinds[area.kind]}` : ""}  \`${id}\`${labelSource}${blocked ? " · 上级排除" : ""}`,
     );
   }
   const fields = Object.entries(sections)

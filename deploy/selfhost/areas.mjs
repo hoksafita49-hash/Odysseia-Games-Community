@@ -31,15 +31,28 @@ function run() {
       need(size <= limit);
       if (name === areas) {
         const data = JSON.parse(value);
+        const keys = Object.keys(data);
+        const lists = ["allowedIds", "excludedIds", "ownerIds", "forumIds", "textIds"];
+        const fields = new Set(["applicationId", "guildId", ...lists]);
+        // 合法键名及纯数字 ID 不含冒号。每个键仅有一个分隔符，拒绝 JSON.parse 覆盖的重名键。
         need(
-          Object.keys(data).length === 4 &&
+          keys.every((key) => fields.has(key)) &&
+            value.split(":", keys.length + 2).length === keys.length + 1 &&
             data.guildId === guildId &&
             data.applicationId === applicationId &&
             Array.isArray(data.allowedIds) &&
             Array.isArray(data.excludedIds),
         );
-        const ids = [...data.allowedIds, ...data.excludedIds];
-        need(ids.every(id) && new Set(ids).size === ids.length);
+        const seen = new Set();
+        for (const key of lists) {
+          if (!Object.hasOwn(data, key)) continue;
+          const ids = data[key];
+          need(Array.isArray(ids));
+          for (const item of ids) {
+            need(id(item) && !seen.has(item));
+            seen.add(item);
+          }
+        }
       } else {
         const m = panel.exec(name);
         need(m && id(m[1]) && (!value || (value.endsWith("\n") && id(value.slice(0, -1)))));

@@ -19,6 +19,10 @@ export type AreaRules = Readonly<{
   guildId: string;
   allowedIds: readonly string[];
   excludedIds: readonly string[];
+  /** 三类均为频道 ID。旧 allowedIds 只直接授权，未核实类型时不向子级扩权。 */
+  ownerIds?: readonly string[];
+  forumIds?: readonly string[];
+  textIds?: readonly string[];
 }>;
 
 export type AccessInput = Location &
@@ -102,14 +106,43 @@ export function validAreas(areas: unknown, guildId: string): areas is AreaRules 
     "allowedIds" in areas &&
     ids(areas.allowedIds) &&
     "excludedIds" in areas &&
-    ids(areas.excludedIds)
+    ids(areas.excludedIds) &&
+    (["ownerIds", "forumIds", "textIds"] as const).every(
+      (k) => !(k in areas) || ids(Reflect.get(areas, k)),
+    )
   );
 }
 
+export function authorizedIds(areas: AreaRules) {
+  return [
+    ...areas.allowedIds,
+    ...(areas.textIds ?? []),
+    ...(areas.forumIds ?? []),
+    ...(areas.ownerIds ?? []),
+  ];
+}
 export function areaAllowed(areas: AreaRules, path: readonly string[]) {
+  const [id, parent] = path;
+  if (!id || path.some((x) => areas.excludedIds.includes(x))) return false;
   return (
-    !path.some((id) => areas.excludedIds.includes(id)) &&
-    path.some((id) => areas.allowedIds.includes(id))
+    areas.allowedIds.includes(id) ||
+    areas.textIds?.includes(id) === true ||
+    areas.forumIds?.includes(id) === true ||
+    (!!parent &&
+      (areas.ownerIds?.includes(id) === true ||
+        areas.textIds?.includes(parent) === true ||
+        areas.forumIds?.includes(parent) === true))
+  );
+}
+export function postMember(entry: AccessInput, requireRole: boolean) {
+  return (
+    allowsGuild(entry.guildId) &&
+    isId(entry.channelId) &&
+    entry.channelType === 11 &&
+    visible(entry, entry.actorId, entry.proof) &&
+    entry.proof?.ancestorIds.length === 1 &&
+    ids(entry.roleIds) &&
+    (!requireRole || authorization.playerRoleIds.some((id) => entry.roleIds.includes(id)))
   );
 }
 

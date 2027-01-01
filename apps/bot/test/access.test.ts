@@ -28,7 +28,7 @@ const proof = {
   ancestorIds: ["502", "501"],
   canView: true,
 };
-const areas = { guildId: "101", allowedIds: ["502"], excludedIds: [] };
+const areas = { guildId: "101", allowedIds: [], textIds: ["502"], excludedIds: [] };
 const request = {
   guildId: "101",
   channelId: "503",
@@ -208,9 +208,11 @@ it("拒绝其他服务器的身份组、授权区域或成员访问证明", asyn
 it("允许父级、仅允许单帖和多层排除，拒绝空名单和无法确认的父级", async () => {
   const { authorize } = await fixture();
   const check = (allowedIds: string[], excludedIds: string[] = []) =>
-    authorize({ ...request, areas: { ...areas, allowedIds, excludedIds } });
-  expect(check(["502"])).toBe(true);
-  expect(check(["501"])).toBe(true);
+    authorize({ ...request, areas: { guildId: areas.guildId, allowedIds, excludedIds } });
+  expect(check(["502"])).toBe(false);
+  expect(check(["501"])).toBe(false);
+  expect(authorize(request)).toBe(true);
+  expect(authorize({ ...request, areas: { ...areas, textIds: [], forumIds: ["502"] } })).toBe(true);
   expect(check(["503"])).toBe(true);
   expect(check(["504"])).toBe(false);
   expect(check([])).toBe(false);
@@ -256,7 +258,7 @@ it("开发者在未授权或已排除的当前位置可开管理面板修正区�
 it("仅已配置的本服管理组可在未设置或已排除处管理区域，发布和游戏仍须获准", async () => {
   const { authorize } = await fixture();
   for (const rules of [
-    { ...areas, allowedIds: [] },
+    { ...areas, allowedIds: [], textIds: [] },
     { ...areas, excludedIds: ["503"] },
     { ...areas, allowedIds: ["503"], excludedIds: ["502"] },
   ]) {

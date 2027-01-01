@@ -214,8 +214,32 @@ function alive(a, rev) {
 }
 function seed(a) {
   const body = { applicationId: id(1), guildId: id(2), allowedIds: [id(8)], excludedIds: [id(9)] };
+  const areas = `${id(1)}-${id(2)}.areas.json`;
+  const extra = { ownerIds: [id(14)], forumIds: [id(15)], textIds: [id(16)] };
+  // 在同版运行镜像中只运行 check，兼容旧档及各自独立出现的授权列表。
+  a.probe(`
+    import assert from "node:assert/strict";
+    import { spawnSync } from "node:child_process";
+    const body = ${JSON.stringify(body)};
+    const extra = ${JSON.stringify(extra)};
+    function check(text, expected) {
+      const input = JSON.stringify({ [${JSON.stringify(areas)}]: text });
+      const result = spawnSync(process.execPath, ["deploy/selfhost/areas.mjs", "check"], { input });
+      assert.equal(result.status, expected);
+    }
+    check(JSON.stringify(body), 0);
+    for (const [key, ids] of Object.entries(extra)) {
+      check(JSON.stringify({ ...body, [key]: ids }), 0);
+      check(JSON.stringify({ ...body, [key]: body.excludedIds }), 1);
+      check(JSON.stringify({ ...body, [key]: null }), 1);
+      check(JSON.stringify({ ...body, [key]: ["01"] }), 1);
+    }
+    check(JSON.stringify({ ...body, ...extra, ownerIds: extra.forumIds }), 1);
+    check(JSON.stringify({ ...body, unknownIds: [] }), 1);
+    check(JSON.stringify(body).slice(0, -1) + ',"allowedIds":[]}', 1);
+  `);
   const files = {
-    [id(1) + "-" + id(2) + ".areas.json"]: JSON.stringify(body) + "\n",
+    [areas]: JSON.stringify({ ...body, ...extra }) + "\n",
     [id(1) + "-" + id(2) + "-" + id(8) + ".panel"]: id(20) + "\n",
     [id(1) + "-" + id(2) + "-" + id(8) + ".panel.replacing"]: "",
   };

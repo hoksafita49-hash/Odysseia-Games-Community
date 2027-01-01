@@ -1,4 +1,4 @@
-import { type AreaRules, areaAllowed, validAreas } from "./access.js";
+import { type AreaRules, areaAllowed, authorizedIds, validAreas } from "./access.js";
 import { type Area, describeArea } from "./area-directory.js";
 import type { FriendResult } from "./cards.js";
 import { isId } from "./config.js";
@@ -62,9 +62,10 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
     const rules = await sources.read();
     if (!validAreas(rules, guildId) || !open(signal, revision)) return;
     const candidates = new Map<string, string | undefined>();
-    for (const id of rules.allowedIds) if (areaAllowed(rules, [id])) candidates.set(id, undefined);
+    const ids = authorizedIds(rules);
+    for (const id of ids) if (!rules.excludedIds.includes(id)) candidates.set(id, undefined);
     // 仅补充本应用原面板的实际位置。下方必须再按 Discord 返回的真实父级判断授权。
-    if (rules.allowedIds.length && sources.panels) {
+    if (ids.length && sources.panels) {
       for (const id of await sources.panels())
         if (isId(id) && !rules.excludedIds.includes(id)) candidates.set(id, undefined);
     }
@@ -73,7 +74,8 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         item.guildId === guildId &&
         isId(item.channelId) &&
         isId(item.parentId) &&
-        areaAllowed(rules, [item.channelId, item.parentId]) &&
+        (areaAllowed(rules, [item.channelId, item.parentId]) ||
+          rules.allowedIds.includes(item.parentId)) &&
         !candidates.has(item.channelId)
       )
         candidates.set(item.channelId, item.parentId);
@@ -104,8 +106,16 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         return;
       const expected = candidates.get(id);
       if (expected !== undefined && parentId !== expected) return;
-      const area = describeArea(guildId, id, raw, parentId ? await channel(parentId) : undefined);
-      if (!areaAllowed(rules, area.parentId ? [id, area.parentId] : [id])) return;
+      const parent = parentId ? await channel(parentId) : undefined;
+      const area = describeArea(guildId, id, raw, parent);
+      const resolved =
+        area.kind === "thread" &&
+        parentId &&
+        rules.allowedIds.includes(parentId) &&
+        ports.classifyText
+          ? await ports.classifyText(parent, parentId)
+          : rules;
+      if (!areaAllowed(resolved, area.parentId ? [id, area.parentId] : [id])) return;
       const channelType = raw.type;
       async function grant(person: string, op: "join" | "invite" | "recruit" | "withdraw") {
         if (!open(signal, revision)) return;

@@ -767,7 +767,12 @@ function manageFixture() {
   const f = fixture();
   const history: string[] = [];
   let developer = player;
-  const rules = { guildId: guild, allowedIds: [] as string[], excludedIds: [] as string[] };
+  const rules = {
+    guildId: guild,
+    forumIds: [] as string[],
+    allowedIds: [] as string[],
+    excludedIds: [] as string[],
+  };
   f.reads.set("/guilds/20", { id: guild, name: "试桌会馆" });
   f.reads.set("/channels/30", { ...base.channel, guild_id: guild, name: "象棋帖" });
   f.reads.set("/channels/31", { type: 15, id: "31", guild_id: guild, name: "游戏论坛" });
@@ -790,6 +795,8 @@ function manageFixture() {
         if (action !== "read") {
           rules.allowedIds = rules.allowedIds.filter((v) => v !== id);
           rules.excludedIds = rules.excludedIds.filter((v) => v !== id);
+          rules.forumIds = rules.forumIds.filter((v) => v !== id);
+          if (action === "forum") rules.forumIds.push(id);
           if (action === "allow") rules.allowedIds.push(id);
           if (action === "exclude") rules.excludedIds.push(id);
         }
@@ -835,7 +842,7 @@ it("未授权的管理位置可按 ID 管理本服，私密分页复核身份，
   await route(f.control("603", "区域列表"));
   expect(last()).toContain("尚未设置");
   const elsewhere = { channel_id: "88", channel: { id: "88", type: 0 } };
-  const allow = { ...region("604", "授权", "31"), ...elsewhere };
+  const allow = { ...region("604", "全论坛开启", "31"), ...elsewhere };
   await Promise.all([route(allow), route(allow)]);
   expect(last()).toContain("下属帖子继承授权");
   expect(last()).toContain("未排除的帖子");
@@ -852,7 +859,7 @@ it("未授权的管理位置可按 ID 管理本服，私密分页复核身份，
   await route({ ...region("610", "查询"), ...elsewhere });
   expect(last()).toContain("论坛帖子");
   expect(f.history).toEqual([
-    "51/20/88//allow/31",
+    "51/20/88//forum/31",
     "51/20/88//exclude/30",
     "51/20/88//remove/30",
     "51/20/88//read/30",
@@ -1693,6 +1700,42 @@ it("两张常驻面板中旧帖已删除时只刷新仍在的原帖，保留两�
   await expect(refresh()).rejects.toThrow("已拒绝");
 });
 
+it("旧文字子区面板刷新时使用已经查到的父级恢复继承，不给论坛隐式开放", async () => {
+  const signal = new AbortController().signal;
+  let inherited = false;
+  const classifyText = vi.fn(async () => {
+    inherited = true;
+    return { guildId: guild, allowedIds: [], excludedIds: [], textIds: ["31"] };
+  });
+  const ports = {
+    ...fixture().ports,
+    ...createFriendCards(["x1"], "https://game.example.com"),
+    banner: pixel,
+    game: {
+      request: async () => {
+        throw Error("无效消息不读房间");
+      },
+    },
+    classifyText,
+  };
+  await writeFile(join(directory, "10-20-30.panel"), "90\n");
+  const parent = { id: "31", guild_id: guild, type: 15, name: "父级" };
+  const rest = vi.fn(async (method: string, path: string) => {
+    expect(method).toBe("GET");
+    if (path === "/channels/30") return { ...base.channel, guild_id: guild, name: "子区" };
+    if (path === "/channels/31") return parent;
+    if (path === "/channels/30/messages/90") return { author: { id: "99" } };
+    throw Error("未预期请求");
+  });
+  const run = () => refreshPublished(ports, () => inherited, rest, signal);
+  expect(await run()).toBe(0);
+  expect(classifyText).not.toHaveBeenCalled();
+  parent.type = 0;
+  expect(await run()).toBe(0);
+  expect(classifyText).toHaveBeenCalledWith(parent, "31");
+  expect(rest).toHaveBeenCalledTimes(5);
+  expect(rest).toHaveBeenLastCalledWith("GET", "/channels/30/messages/90");
+});
 it("部署只给同服同应用的原常驻消息换横幅，未授权、他人和失效绑定不补发", async () => {
   const state = { status: "ok", online: 3, waiting: 1, playing: 1 } as const;
   const request = vi.fn(async () => state);

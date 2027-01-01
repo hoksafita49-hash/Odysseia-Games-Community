@@ -64,12 +64,35 @@ it("重复授权不改旧文件、规则顺序及无关条目", async () => {
   });
   await writeFile(file(), original);
   const before = await stat(file(), { bigint: true });
-  await store().update(channel, "allow");
+  await store().update(post, "allow");
   expect(await readFile(file(), "utf8")).toBe(original);
   expect((await stat(file(), { bigint: true })).mtimeNs).toBe(before.mtimeNs);
 });
 
-it("管理入口与目标分离，查阅不落盘，跨位置允许、排除与移除保留父级继承", async () => {
+it("旧文字频道重新授权后子区可直接使用，不开放相邻论坛的帖子", async () => {
+  await writeFile(
+    file(),
+    JSON.stringify({
+      applicationId: "901",
+      guildId: "101",
+      allowedIds: ["502", "511"],
+      excludedIds: ["504"],
+    }),
+  );
+  const text = { ...forum, id: "502", type: 0 };
+  expect(await store().manage(channel, "allow", "502", text)).toMatchObject({
+    allowed: true,
+    changed: true,
+  });
+  expect(store().allowed("503", "502")).toBe(true);
+  expect(store().allowed("504", "502")).toBe(false);
+  expect(store().allowed("512", "511")).toBe(false);
+  expect(await store().manage(channel, "allow", "502", text)).toMatchObject({
+    allowed: true,
+    changed: false,
+  });
+});
+it("管理入口与目标分离，查阅不落盘，跨位置允许、排除与移除仅在管理组明确全论坛开启后继承", async () => {
   const areas = store();
   const act = (op: "read" | "allow" | "exclude" | "remove") =>
     areas.manage(channel, op, topic.id, topic, forum);
@@ -82,6 +105,9 @@ it("管理入口与目标分离，查阅不落盘，跨位置允许、排除与�
   expect(await act("remove")).toMatchObject({ changed: false });
   expect(await readdir(directory)).toEqual([]);
   await areas.manage(channel, "allow", forum.id, forum);
+  expect(await act("read")).toMatchObject({ allowed: false, source: "default" });
+  expect(areas.allowed(topic.id, forum.id)).toBe(false);
+  await areas.manage(channel, "forum", forum.id, forum);
   expect(await act("read")).toMatchObject({ rule: "unset", source: "parent", allowed: true });
   expect(await act("exclude")).toMatchObject({ rule: "exclude", changed: true, allowed: false });
   expect(await act("exclude")).toMatchObject({ changed: false });
