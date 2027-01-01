@@ -176,6 +176,11 @@ export function effects(state: State, rest: Rest, flush: () => void) {
           );
         delete lock.pending;
       }
+      // 到期后只还原仍由本次惩罚设置的昵称，保留离线期间已更改或清空的昵称。
+      if (expired && current !== lock.nick) {
+        delete state.locks[user];
+        return;
+      }
       if (current !== wanted && !(await change(user, wanted))) throw Error();
       if (expired) delete state.locks[user];
       else lock.retry = Math.min(lock.until, now + 60000);

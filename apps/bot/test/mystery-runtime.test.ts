@@ -412,7 +412,7 @@ it("胜者裁决前保留双方占用，临时失败可在原期限重试，回�
   expect(f.publicCards.size).toBe(1);
 });
 
-it("改名已写入但写回执及随后的读取丢失，重启后先核对，恢复原昵称", async () => {
+async function duelRename(lost = false) {
   const f = setup();
   await f.set("开启");
   await f.slash("41", "死斗");
@@ -423,15 +423,36 @@ it("改名已写入但写回执及随后的读取丢失，重启后先核对，�
   }
   await f.click("41", "rename");
   const r = f.state().state.rooms["30"];
-  f.fault("lost");
+  if (lost) f.fault("lost");
   await f.fire("41", 5, {
     custom_id: "mn:" + r?.id + ":" + r?.revision,
     components: [{ components: [{ type: 4, custom_id: "nick", value: "临时名字" }] }],
   });
+  return f;
+}
+
+it("改名已写入但写回执及随后的读取丢失，重启后先核对，恢复原昵称", async () => {
+  const f = await duelRename(true);
   expect(f.members["43"]?.nick).toBe("临时名字");
   f.restart();
   await vi.advanceTimersByTimeAsync(301000);
   expect(f.members["43"]?.nick).toBe("原名");
   expect(f.effects.map((e) => e.nick)).toEqual(["临时名字", "原名"]);
+  expect(f.state().state.book.players["41"]?.duel.renames).toBe(1);
+});
+
+it.each(["到期后改名", null])("离线期间昵称锁到期，保留外部设置的昵称 %s", async (nick) => {
+  const f = await duelRename();
+  const member = f.members["43"];
+  const lock = f.state().state.locks["43"];
+  if (!member || !lock) throw Error();
+  expect(member.nick).toBe("临时名字");
+  vi.setSystemTime(lock.until + 1000);
+  member.nick = nick;
+  f.restart();
+  await vi.advanceTimersByTimeAsync(61000);
+  expect(member.nick).toBe(nick);
+  expect(f.effects.map((e) => e.nick)).toEqual(["临时名字"]);
+  expect(f.state().state.locks).toEqual({});
   expect(f.state().state.book.players["41"]?.duel.renames).toBe(1);
 });
