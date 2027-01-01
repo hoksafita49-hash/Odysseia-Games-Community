@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 在仓库根目录运行。仅绘制同目录的矢量源，不读旧图或网络内容。
+// 封面只校验原件，绘图预览只输出到忽略目录。
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { banner } from "./banner.mjs";
@@ -22,15 +23,20 @@ assert.equal(
 const mode = process.argv.slice(2);
 assert.ok(
   mode.length === 1 && ["--check", "--write"].includes(mode[0]),
-  "用 --check 核对，或用 --write 重新生成。",
+  "用 --check 核对，或用 --write 生成候选预览。",
 );
 const web = "apps/web/src/";
-const covers = prints();
+const atlasPath = `${web}prints.webp`;
+const original = await readFile(atlasPath);
+assert.equal(
+  createHash("sha256").update(original).digest("hex"),
+  "9a59693cd0adbc039182b7e20480eb0607954c31eaf5d97f6949a37c9fb66755",
+  "登录与大厅图集偏离已确认原件，请检查来源。禁止用绘图脚本重建。",
+);
 const sources = new Map([
   ["apps/bot/assets/panel-banner.png", banner()],
   ["docs/design/lobby/stage-art.png", avatars()],
-  ["docs/design/lobby/print-covers.png", covers],
-  [`${web}prints.webp`, covers],
+  ["docs/design/lobby/print-covers.png", prints()],
   [`${web}landscape/lake.webp`, lake()],
   [`${web}landscape/bamboo.webp`, bamboo()],
   [`${web}landscape/felt.svg`, felt()],
@@ -43,7 +49,8 @@ const sources = new Map([
 for (let i = 0; i < 4; i++) sources.set(`${web}landscape/art${i}.webp`, atlas(i));
 for (const [i, data] of emojis.entries())
   sources.set(`${web}social/emoji/temporary/E${String(i + 1).padStart(2, "0")}.svg`, data);
-assert.equal(sources.size, 32);
+assert.equal(sources.size, 31);
+assert.ok(!sources.has(atlasPath));
 
 async function rasterize(page, source, type) {
   const result = await page.evaluate(
@@ -100,7 +107,12 @@ try {
     console.log(file, `${width}×${height}`, bytes.length);
   }
   if (mode[0] === "--write") {
-    for (const [file, bytes] of files) await writeFile(file, bytes);
+    for (const [file, bytes] of files) {
+      const candidate = resolve(".cache/art-review", file);
+      await mkdir(dirname(candidate), { recursive: true });
+      await writeFile(candidate, bytes);
+    }
+    console.log("预览已写入 .cache/art-review，未改动正式文件。");
   }
 } finally {
   await browser.close();
