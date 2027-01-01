@@ -159,7 +159,7 @@ describe("好友内测卡片", () => {
     const admin = render({ op: "admin" }, { actions: ["publish"] });
     expect(admin).toMatchObject({ flags: 64 });
     expect(controls(admin)).toEqual([]);
-    expect(JSON.stringify(admin)).toContain("/游戏管理 发布面板");
+    expect(JSON.stringify(admin)).toContain("/游戏管理");
     expect(JSON.stringify(admin)).not.toMatch(/授权|身份组|互通|调账|金币|解散|维护/);
     expect(JSON.stringify(render({ op: "admin" }, {}))).not.toContain("发布面板");
     const paused = render(

@@ -78,13 +78,14 @@ export function areaStatus(
   area: Area,
   action: AreaOperation,
   changed: boolean,
+  inheritText = true,
 ): AreaStatus {
   if (area.guildId !== rules.guildId) throw Error("区域归属不一致。");
   const rule = directRule(rules, area.id);
   const parent = area.parentId ? directRule(rules, area.parentId) : "unset";
   const allowed =
     areaAllowed(rules, area.parentId ? [area.id, area.parentId] : [area.id]) ||
-    (area.kind === "thread" && rule !== "exclude" && parent === "allow");
+    (inheritText && area.kind === "thread" && rule !== "exclude" && parent === "allow");
   const source =
     rule === "exclude" || (rule !== "unset" && allowed)
       ? "self"

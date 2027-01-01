@@ -9,6 +9,7 @@ import { type Rest, record } from "../src/discord-rest.js";
 import { guildCommands } from "../src/guild-commands.js";
 import { liveInteractions } from "../src/live-interactions.js";
 import type { BotPorts } from "../src/live-types.js";
+import { gameOpen } from "../src/mystery/access.js";
 import { tablePolicy } from "../src/mystery/access-file.js";
 import { openStore } from "../src/mystery/store.js";
 
@@ -61,7 +62,7 @@ afterEach(async () => {
   await rmdir(dir);
 });
 
-async function fixture() {
+async function fixture(text = false) {
   const commands: Record<string, unknown>[] = [];
   const messages = new Map<string, Record<string, unknown>>([["90", panel]]);
   const edits: unknown[] = [];
@@ -83,7 +84,9 @@ async function fixture() {
     }
     if (method === "GET") {
       if (url === "/channels/30") return topic;
-      if (url === "/channels/31") return forum;
+      if (url === "/channels/31") return text ? { ...forum, type: 0 } : forum;
+      if (["/channels/32", "/channels/33", "/channels/34"].includes(url))
+        return { ...topic, id: url.slice(-2), name: "测试帖子" + url.slice(-2) };
       if (url.startsWith("/channels/30/permissions/member/")) return { permissions: "1024" };
       if (url.startsWith("/guilds/20/members/"))
         return { user: { id: url.split("/").at(-1) }, roles: ["60"] };
@@ -125,7 +128,10 @@ async function fixture() {
       ["开放状态", "查看当前论坛帖子的游戏开放状态"],
     ].map(([name, description]) => ({ type: 1, name, description })),
   );
-  admin.options = admin.options.slice(0, 3);
+  admin.options = [
+    { type: 1, name: "面板", description: "查看本服管理面板" },
+    { type: 1, name: "发布面板", description: "在当前位置发布或刷新游戏面板" },
+  ];
   rest.mockClear();
   const installed = await guildCommands(rest, "10", "20", true);
   expect(installed.get("桌游")).toBe(first.get("桌游"));
@@ -267,4 +273,195 @@ it("管理组父级关闭清理本帖招募但保留桌游，解除后经真实�
   expect(openStore(dir, "10", "20").state.rooms["30"]?.match?.stats["51"]?.rounds).toBe(1);
   expect(f.messages.get("90")).toBe(panel);
   expect(f.request).not.toHaveBeenCalled();
+});
+
+// 走与 Discord 相同的入口，控件从实际回执中选择，防止测试绕过未展示的动作。
+async function settingsFixture(actor = "51", admin = false, text = false) {
+  const f = await fixture(text);
+  const root = admin ? "游戏管理" : "游戏设置";
+  const display = await f.slash(actor, root, "", {}, { options: undefined });
+  const message = { id: "97", author: { id: "10" }, flags: 64, channel_id: "30" };
+  let current = display;
+  function action(key: string) {
+    if (!record(current) || !Array.isArray(current.components))
+      throw Error(JSON.stringify(current));
+    const item = current.components
+      .flatMap((row) => row.components)
+      .find((c) => c.custom_id.endsWith(":" + key));
+    if (!item) throw Error(key + JSON.stringify(current));
+    return item;
+  }
+  async function use(key: string, values?: string[], text?: string) {
+    const item = action(key);
+    const data = { custom_id: item.custom_id, component_type: item.type, values };
+    if (text !== undefined) {
+      await f.send(actor, { type: 3, message, data });
+      expect(f.rest.mock.calls.at(-1)?.[2]).toMatchObject({
+        type: 9,
+        data: { custom_id: item.custom_id },
+      });
+    }
+    current = await f.send(actor, {
+      type: text === undefined ? 3 : 5,
+      message,
+      data:
+        text === undefined
+          ? data
+          : {
+              custom_id: item.custom_id,
+              components: [{ type: 1, components: [{ type: 4, custom_id: "text", value: text }] }],
+            },
+    });
+    return JSON.stringify(current);
+  }
+  return {
+    ...f,
+    action,
+    use,
+    message,
+    show: () => JSON.stringify(current),
+    read: () => openStore(dir, "10", "20").access,
+  };
+}
+it("帖主与普通成员没有官方面板控件，旧版残留指令也不能触发发布或删除", async () => {
+  const f = await settingsFixture();
+  expect(f.show()).toContain("游戏设置");
+  expect(f.show()).not.toMatch(/面板管理|发布面板|删除面板/);
+  for (const op of ["发布面板", "删除面板"])
+    expect(await f.slash("51", "游戏设置", op)).toMatchObject({
+      content: expect.stringContaining("仅管理组"),
+    });
+  const key = f.action("toggle_mystery").custom_id;
+  for (const [actor, custom_id] of [
+    ["52", key],
+    ["51", key.replace("toggle_mystery", "delete")],
+  ] as const) {
+    await f.send(actor, { type: 3, message: f.message, data: { custom_id, component_type: 2 } });
+    expect(f.rest.mock.calls.at(-1)?.[2]).toMatchObject({ type: 4, data: { flags: 64 } });
+  }
+  expect(await f.use("toggle_mystery")).toContain("关闭小游戏");
+  expect(f.read().areas["30"]?.owner?.mystery).toBe(true);
+  await f.send("51", { type: 3, message: f.message, data: { custom_id: key, component_type: 2 } });
+  expect(f.rest.mock.calls.at(-1)?.[2]).toMatchObject({ type: 4 });
+  expect(await readFile(join(dir, "10-20-30.panel"), "utf8")).toBe("90\n");
+  expect([...f.messages.keys()]).toEqual(["90"]);
+});
+it("只读成员能看状态与冷却，不能编辑", async () => {
+  const u = await settingsFixture("52");
+  expect(u.show()).toContain("仅查看");
+  expect(u.show()).not.toMatch(/toggle_|panels/);
+  expect(await u.use("cool")).not.toContain("统一修改");
+});
+it("管理员可查看绑定、刷新原消息", async () => {
+  const f = await settingsFixture("53", true);
+  expect(f.show()).toContain("管理中心");
+  await f.use("current");
+  expect(await f.use("panels")).toContain("/20/30/90");
+  expect(f.action("publish").disabled).toBe(true);
+  expect(await f.use("update")).toContain("已刷新");
+  expect([...f.messages.keys()]).toEqual(["90"]);
+});
+it("单款配置保留，统一与单独冷却、数字弹窗和恢复默认均从私密消息原位操作", async () => {
+  const f = await settingsFixture();
+  await f.use("toggle_mystery");
+  await f.use("games");
+  expect(f.action("picked").options.every((o: { default: boolean }) => o.default)).toBe(true);
+  expect(await f.use("picked", ["duel", "pressure"])).toContain("2/5");
+  await f.use("back");
+  await f.use("toggle_mystery");
+  expect(await f.use("toggle_mystery")).toContain("2/5");
+  await f.use("cool");
+  await f.use("uniform");
+  await f.use("minutes", ["0"]);
+  await f.use("chooseCool", ["duel"]);
+  await f.use("custom", undefined, "1440");
+  expect(f.read().areas["30"]?.minutes).toEqual({ mystery: 0, duel: 1440 });
+  await f.use("chooseCool", ["duel"]);
+  expect(await f.use("custom", undefined, "1441")).toContain("1440");
+  await f.use("restore");
+  expect(f.read().areas["30"]?.minutes).toEqual({ mystery: 0 });
+  await f.use("restore");
+  expect(f.read().areas["30"]?.minutes).toEqual({});
+});
+it("上级禁止压过帖主设置，默认只撤销本级；选择器与帖子链接均限定本服", async () => {
+  const f = await settingsFixture("53", true);
+  await f.slash("51", "游戏设置", "开启", { 类别: "神秘小游戏" });
+  await f.use("directory");
+  expect(await f.use("locate", undefined, "https://discord.com/channels/99/30")).toContain("本服");
+  await f.use("channels", ["31"]);
+  await f.use("here");
+  await f.use("mystery2");
+  await f.use("save");
+  const inspect = () => f.slash("51", "游戏设置", "开放状态");
+  expect(JSON.stringify(await inspect())).toContain("已开");
+  await f.use("children");
+  await f.use("mystery2");
+  await f.use("save");
+  expect(JSON.stringify(await inspect())).toContain("已关");
+  expect(JSON.stringify(await f.slash("51", "游戏设置", "开启", { 类别: "神秘小游戏" }))).toContain(
+    "受管理",
+  );
+  await f.use("mystery0");
+  await f.use("save");
+  expect(JSON.stringify(await inspect())).toContain("已开");
+  await f.use("back");
+  await f.use("directory");
+  await f.use("locate", undefined, "https://discord.com/channels/20/30/32");
+  expect(f.show()).toContain("牌局");
+});
+
+it("普通频道仅当前区域的允许与禁止均不让旧授权分类意外开放下属子区", async () => {
+  const f = await settingsFixture("53", true, true);
+  await f.use("directory");
+  await f.use("channels", ["31"]);
+  const area = areaStore(dir, "10", "20");
+  const parent = { ...forum, type: 0 };
+  for (const op of ["table1", "table2"]) {
+    await f.use("here");
+    await f.use(op);
+    await f.use("save");
+    await area.classifyText(parent, "31");
+    expect(area.tableAllowed("31", undefined, "x1")).toBe(op === "table1");
+    expect(area.allowed("32", "31")).toBe(false);
+    expect(area.tableAllowed("32", "31", "x1")).toBe(false);
+  }
+  await f.use("children");
+  await f.use("table1");
+  await f.use("save");
+  expect(area.tableAllowed("32", "31", "x1")).toBe(true);
+});
+it("导航帖全禁、两个专帖各开一类，普通成员帖可自行开启，后台批量操作不发布面板", async () => {
+  const f = await settingsFixture("53", true);
+
+  const table = areaStore(dir, "10", "20");
+  await f.use("directory");
+  await f.use("channels", ["32", "33", "34"]);
+  await f.use("table2");
+  await f.use("mystery2");
+  await f.use("save");
+  const mini = (channelId: string) =>
+    gameOpen(
+      f.read(),
+      { guildId: "20", parentId: "31", channelId, tableAllowed: false, excluded: false },
+      "duel",
+    );
+  for (const n of ["32", "33", "34"]) expect(mini(n)).toBe(false);
+  for (const [n, key] of [
+    ["32", "table1"],
+    ["33", "mystery1"],
+  ] as const) {
+    await f.use("back");
+    await f.use("directory");
+    await f.use("channels", [n]);
+    await f.use(key);
+    await f.use("save");
+  }
+  for (const n of ["32", "33", "34"]) {
+    expect(mini(n)).toBe(n === "33");
+    expect(table.tableAllowed(n, "31", "x1")).toBe(n === "32");
+  }
+  expect(f.read().areas["31"]?.manager).toBeUndefined();
+  await f.slash("51", "游戏设置", "开启", { 类别: "神秘小游戏" });
+  expect(mini("30")).toBe(true);
+  expect([...f.messages.keys()]).toEqual(["90"]);
 });

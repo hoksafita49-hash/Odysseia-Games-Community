@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { type Rest, record } from "../src/discord-rest.js";
-import { guildCommands, slash } from "../src/guild-commands.js";
+import { areaGroup, guildCommands, slash } from "../src/guild-commands.js";
+import { adminControls, settingsCommand } from "../src/mystery/commands.js";
 
 const path = "/applications/10/guilds/20/commands";
 const previous = [
@@ -40,8 +41,31 @@ async function installed() {
   return { ...f, admin, player };
 }
 
-it("新装保留两条面板命令，区域组五项必填字符串 id，列表无参数，复读和复跑均无写入", async () => {
+function legacy(f: Awaited<ReturnType<typeof installed>>) {
+  f.admin.options = structuredClone([...previous, areaGroup(true), ...adminControls]);
+}
+it("新装两个无参入口，旧版只按精确形状兼容，保持父指令编号", async () => {
   const f = await installed();
+  const owner = f.rows.find((x) => x.name === "游戏设置");
+  if (!owner) throw Error();
+  expect(children(f.admin)).toEqual([]);
+  expect(children(owner)).toEqual([]);
+  legacy(f);
+  owner.options = structuredClone(settingsCommand.options);
+  const ids = await f.run();
+  expect(f.rest.mock.calls).toEqual([["GET", path]]);
+  f.rest.mockClear();
+  expect(await f.run(true)).toEqual(ids);
+  expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "PATCH", "GET"]);
+  expect(children(f.admin)).toEqual([]);
+  expect(children(owner)).toEqual([]);
+  f.rest.mockClear();
+  expect(await f.run(true)).toEqual(ids);
+  expect(f.rest.mock.calls).toEqual([["GET", path]]);
+});
+it("兼容旧版面板和区域指令，名单和参数精确匹配", async () => {
+  const f = await installed();
+  legacy(f);
   const options = children(f.admin);
   expect(options.slice(0, 2)).toEqual(previous);
   expect(options.slice(3).map((row) => row.name)).toEqual([
@@ -89,7 +113,7 @@ it("新装保留两条面板命令，区域组五项必填字符串 id，列表�
       ]);
   }
   const ids = await f.run();
-  expect(await f.run(true)).toEqual(ids);
+  expect(await f.run()).toEqual(ids);
   expect(f.rest.mock.calls).toEqual([
     ["GET", path],
     ["GET", path],
@@ -126,11 +150,12 @@ it("精确旧版只更新原管理指令，启动不迁移，注册后重新读�
   ]);
   expect(f.rows[0]).toEqual(notice);
   expect(f.player).toEqual(player);
-  expect(children(f.admin)).toHaveLength(15);
+  expect(children(f.admin)).toEqual([]);
 });
 
-it("启动兼容旧版小游戏管理命令，仅注册流程添加开发者参数，选项按顺序核对", async () => {
+it("启动兼容旧版小游戏管理命令，仅注册流程移除旧选项，选项按顺序核对", async () => {
   const f = await installed();
+  legacy(f);
   const param = children(f.admin).pop();
   if (!param) throw Error();
   expect(param.name).toBe("参数");
@@ -148,6 +173,8 @@ it("启动兼容旧版小游戏管理命令，仅注册流程添加开发者参�
   f.rest.mockClear();
   expect((await f.run(true)).get("游戏管理")).toBe(f.admin.id);
   expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "GET"]);
+  expect(children(f.admin)).toEqual([]);
+  legacy(f);
   const latest = children(f.admin).at(-1);
   if (!latest) throw Error();
   const choices = children(latest)[0]?.choices;
@@ -163,7 +190,7 @@ it("启动兼容旧版小游戏管理命令，仅注册流程添加开发者参�
 
 it("空默认字段不触发改写，重复同名或与公告共用 ID 则停止", async () => {
   const f = await installed();
-  for (const option of children(f.admin)) {
+  for (const option of children(f.player)) {
     Object.assign(option, {
       required: false,
       name_localizations: null,
@@ -209,7 +236,7 @@ it("同名冲突、陌生或缺损旧结构一律先停，不能先写缺失的�
     { type: 2 },
     { guild_id: "90" },
     { application_id: "90" },
-    { options: [] },
+    { options: [null] },
     { options: previous.slice(1) },
     { options: [previous[0], previous[0]] },
     { options: [previous[0], { ...previous[1], description: "其他管理工具" }] },
@@ -234,6 +261,7 @@ it("已安装区域组出现陌生子项、改名参数、可选参数、额外�
     { autocomplete: true },
   ]) {
     const f = await installed();
+    legacy(f);
     const group = children(f.admin)[2];
     if (!group) throw Error();
     const first = children(group)[0];
@@ -246,6 +274,7 @@ it("已安装区域组出现陌生子项、改名参数、可选参数、额外�
   }
   for (const extra of [false, true]) {
     const f = await installed();
+    legacy(f);
     const group = children(f.admin)[2];
     if (!group) throw Error();
     const actions = children(group);

@@ -181,6 +181,7 @@ function setup() {
   }
   return {
     slash,
+    last: () => last,
     set,
     click,
     fire,
@@ -199,6 +200,67 @@ function setup() {
     },
   };
 }
+it("查他人战绩仅原查询者能在私密消息内切换收藏、榜单及下拉选项", async () => {
+  const f = setup();
+  await f.set("开启");
+  const subject = "43";
+  const avatar = "a".repeat(32);
+  await f.fire("41", 2, {
+    name: "神秘小游戏",
+    type: 1,
+    options: [{ type: 1, name: "战绩", options: [{ type: 6, name: "成员", value: subject }] }],
+    resolved: {
+      users: { 43: { id: "43", username: "昵称之外" } },
+      members: { 43: { nick: "懒大王", avatar } },
+    },
+  });
+  const author = {
+    name: "懒大王",
+    icon_url: `https://cdn.discordapp.com/guilds/20/users/${subject}/avatars/${avatar}.png`,
+  };
+  expect(f.callbacks.at(-1)).toEqual({ type: 5, data: { flags: 64 } });
+  expect(f.last()).toMatchObject({
+    embeds: [{ author, title: "🏆 小游戏档案" }],
+    allowed_mentions: { parse: [] },
+  });
+  const current = () => ({
+    ...f.last(),
+    id: "65",
+    author: { id: "10" },
+    channel_id: "30",
+    flags: 64,
+  });
+  const album = { component_type: 2, custom_id: "mr:41:43:all:achievements:1" };
+  const initial = current();
+  await f.fire("41", 3, album, "30", initial);
+  expect(f.callbacks.at(-1)).toEqual({ type: 6 });
+  expect(f.last()).toMatchObject({
+    embeds: [{ author, title: expect.stringContaining("收藏册") }],
+  });
+  for (const key of ["all:profile:1", "all:board:1", "pressure:board:1"]) {
+    await f.fire("41", 3, { component_type: 2, custom_id: `mr:41:43:${key}` }, "30", current());
+    expect(f.callbacks.at(-1)).toEqual({ type: 6 });
+  }
+  await f.fire(
+    "41",
+    3,
+    { component_type: 3, custom_id: "mr:41:43:pressure:board:0", values: ["2"] },
+    "30",
+    current(),
+  );
+  expect(f.last()).toMatchObject({
+    embeds: [{ author, title: expect.stringContaining("运气值榜") }],
+    allowed_mentions: { parse: [] },
+  });
+  expect(await f.fire("43", 3, album, "30", initial)).toBe("此查询不可用。");
+  expect(f.last()).toMatchObject({ embeds: [], components: [] });
+  expect(await f.fire("41", 3, album, "30", { ...initial, flags: 0 })).toBe("此查询不可用。");
+  await f.set("关闭");
+  expect(await f.fire("41", 3, album, "30", initial)).toBe("此查询不可用。");
+  expect(f.publicCards.size).toBe(0);
+  expect(f.alerts).toEqual([]);
+  expect(f.state().state.book.players).toEqual({});
+});
 it("单人自愿禁言只允许本人、5 至 60 分钟，回执成功后才扣冷却，单人结果保留", async () => {
   const f = setup();
   expect(await f.slash("41", "自刎归天")).toContain("未开放");

@@ -299,7 +299,7 @@ export function liveInteractions<Result>(
         ids.get(data.name) === data.id) ||
         ((event.type === 3 || event.type === 5) &&
           typeof data.custom_id === "string" &&
-          /^(ms|mr|mn):/.test(data.custom_id)))
+          /^(ms|mr|mn|ma):/.test(data.custom_id)))
     ) {
       await mini({ id, token, actor, channel, member, event, data });
       return;
@@ -913,7 +913,7 @@ export function liveInteractions<Result>(
       notice(
         "failed",
         post
-          ? "暂时无法核对本帖设置，请稍后使用 /游戏设置 开放状态 查询。"
+          ? "暂时无法核对本帖设置，请稍后使用 /游戏设置 查询。"
           : card?.op === "sendInvite"
             ? "无法确认发送结果，请先核对当前位置。不会自动重发或改用私信。"
             : intent?.op === "admin"

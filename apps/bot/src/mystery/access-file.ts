@@ -40,6 +40,13 @@ export function tablePolicy(
     (channelId: string, parentId?: string, game?: string): boolean => {
       return gamesFor(channelId, parentId).some((key) => game === undefined || game === key);
     },
-    { gamesFor, categoryOpen },
+    {
+      gamesFor,
+      categoryOpen,
+      canInherit: (id: string) => {
+        const file = local(id);
+        return !!file && file.state.areas[id]?.owner?.table === undefined;
+      },
+    },
   );
 }

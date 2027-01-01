@@ -90,7 +90,9 @@ describe("三款多人正式对局", () => {
     expect(b.players["2"]?.duel.overtaken).toBe(1);
     expect(recordProfile(b, "1")).toContain("脑电波同步");
     expect(recordProfile(b, "1")).not.toContain("复制粘贴");
-    expect(recordPage(b, "1", "1", "duel", "statistics", 1).content).toContain("平拳 4 轮");
+    expect(JSON.stringify(recordPage(b, "1", "1", "duel", "statistics", 1).embeds)).toContain(
+      "平拳 4 轮",
+    );
   });
   it("认输、赢家自动行动及无手动对手不提供特殊获胜奖励", () => {
     const b = emptyRecords();
@@ -136,10 +138,14 @@ describe("三款多人正式对局", () => {
     });
     recordMatch(b, "x", m, 0);
     expect(b.players["1"]?.devil).toMatchObject({ minHealth: 2, healed: 2, perfect: 0 });
-    const text = recordPage(b, "2", "1", "devil", "profile", 1).content;
+    const text = JSON.stringify(recordPage(b, "2", "1", "devil", "profile", 2).embeds);
     expect(text).toContain("手锯 2/1");
-    expect(text).toContain("✅工具箱");
-    expect(text).toContain("🔒毫发无伤");
+    expect(JSON.stringify(recordPage(b, "2", "1", "devil", "achievements", 2).embeds)).toContain(
+      "工具箱　·　✅ 已获得",
+    );
+    expect(JSON.stringify(recordPage(b, "2", "1", "devil", "achievements", 3).embeds)).toContain(
+      "毫发无伤　·　🔒 未获得",
+    );
   });
   it("分段按毫秒累计，重放不多计时间或次数，区分主动和默认惩罚", () => {
     const b = emptyRecords();
@@ -180,32 +186,49 @@ describe("三款多人正式对局", () => {
     recordMatch(b, "1", duel(), 0);
     recordMatch(b, "2", devil(), 0);
     recordMatch(b, "3", pressure(), 0);
-    const data = recordPage(b, "1", "1", "all", "statistics", 1).content;
+    const data = JSON.stringify(recordPage(b, "1", "1", "all", "statistics", 1).embeds);
+    expect(data).toContain("有效游戏 **3 局**");
     expect(data.match(/有效 1 局/g)).toHaveLength(3);
     expect(data).toContain("不同参与人数 3");
-    expect(data).toContain("平局 1 · 主动退出 1");
+    expect(JSON.stringify(recordPage(b, "1", "1", "pressure", "statistics", 1).embeds)).toContain(
+      "平局 1 · 主动退出 1",
+    );
     expect(data).not.toMatch(/独占称号|初来乍打|<@/);
     expect(b.players["3"]?.pressure).toMatchObject({ wins: 0, quits: 1, games: 1, survived: 0 });
     expect(b.players["1"]?.pressure).toMatchObject({ survived: 1, wins: 0 });
   });
 });
 describe("私密回复组件", () => {
-  it("个人四页列足 73 项趣味解锁说明，榜单和统计不展示称号", () => {
+  it("个人收藏册四个分类列足 73 项趣味解锁说明，榜单和统计不展示称号", () => {
     const b = emptyRecords();
     const id = "18446744073709551615";
     const all: string[] = [];
     for (const scope of ["all", "duel", "devil", "pressure"] as const) {
       const page = recordPage(b, id, "2", scope, "profile", 1);
       expect(page.content.length).toBeLessThan(2000);
-      all.push(
-        ...page.content
-          .split("\n")
-          .filter((line) => line.startsWith("🔒"))
-          .map((line) => line.split("　")[0] ?? ""),
-      );
+      for (const kind of ["exclusive", "achievements"] as const) {
+        let index = 1;
+        while (index <= 301) {
+          const album = recordPage(b, id, "2", scope, kind, index);
+          const fields = album.embeds[0]?.fields ?? [];
+          expect(fields.length).toBeGreaterThan(0);
+          for (const field of fields) {
+            expect(field.name).toContain("🔒 未获得");
+            expect(field.value).toMatch(/^> .+\n获取条件　.+/);
+            all.push(field.name.split("　")[0] ?? "");
+          }
+          if (
+            !album.components
+              .flatMap((r) => r.components)
+              .some((c) => c.type === 2 && c.label.startsWith("下一页"))
+          )
+            break;
+          index += 100;
+        }
+      }
       for (let k = 1; k <= boardNames(scope).length; k++) {
         const board = recordPage(b, id, "2", scope, "board", k);
-        expect(board.content).not.toContain("🔒");
+        expect(JSON.stringify(board.embeds)).not.toContain("🔒");
         const controls = board.components.flatMap((r) => r.components);
         expect(
           controls.every((c) => c.custom_id.startsWith(`mr:${id}:2:`) && c.custom_id.length <= 100),
@@ -237,9 +260,9 @@ describe("私密回复组件", () => {
         const t = b.players[i]?.[g];
         if (t) Object.assign(t, { rivals: 5, wins: i === 1 ? 4999 : 5000, games: 10000 });
       }
-      const text = recordPage(b, "1", "2", g, "board", 2).content;
-      expect(text).toContain("1. <@2>　50.0%");
-      expect(text).toContain("2. <@1>　50.0%");
+      const text = recordPage(b, "1", "2", g, "board", 2).embeds[0]?.description;
+      expect(text).toContain("🥇 <@2>　·　50.0%");
+      expect(text).toContain("🥈 <@1>　·　50.0%");
     }
   });
   it("默认前十以外的查询者显示自身名次并可以翻页", () => {
@@ -254,14 +277,14 @@ describe("私密回复组件", () => {
       );
     }
     const top = recordPage(b, "21", "11", "duel", "board", 1);
-    expect(top.content).toContain("你的排名　11 / 11");
-    expect(top.content).not.toContain("<@21>");
+    expect(top.embeds[0]?.fields[0]?.name).toContain("你的排名　#11 / 11");
+    expect(top.embeds[0]?.description).not.toContain("<@21>");
     expect(
       top.components
         .flatMap((r) => r.components)
         .some((c) => c.custom_id === "mr:21:11:duel:board:101"),
     ).toBe(true);
     const tail = recordPage(b, "21", "11", "duel", "board", 101);
-    expect(tail.content).toContain("11. <@21>");
+    expect(tail.embeds[0]?.description).toContain("#11 <@21>");
   });
 });

@@ -85,17 +85,19 @@ export async function setTables(
 
 export function tableControls<Result>(
   ports: BotPorts<Result>,
-  panels: Pick<ReturnType<typeof panelBinding>, "publish" | "remove">,
+  panels: Pick<ReturnType<typeof panelBinding>, "publish" | "remove"> &
+    Partial<Pick<ReturnType<typeof panelBinding>, "read">>,
   offers: Pick<ReturnType<typeof recruitment>, "refreshArea">,
   payload: (message: Message, origin: string) => Message,
   stop: AbortSignal,
 ) {
-  return async (
+  const run = async (
     actorId: string,
     interactionId: string,
     area: AccessArea,
     action: "发布面板" | "删除面板" | "解散招募" | "关闭",
     game?: TableGame,
+    manager?: AccessInput,
   ): Promise<string> => {
     const { guildId } = ports;
     if (
@@ -135,6 +137,13 @@ export function tableControls<Result>(
         ? `已解散 ${result.released} 个未开局的桌游招募。`
         : "没有待解散的桌游招募。";
     }
+    if (
+      !manager ||
+      manager.actorId !== actorId ||
+      manager.guildId !== guildId ||
+      !authorize({ ...manager, op: "areas" })
+    )
+      return "仅管理组及开发者可以管理常驻面板。";
     if (channelId === guildId) return "请指定发布或删除桌游面板的频道、帖子或子区。";
     if (action === "删除面板") return panels.remove(channelId);
     const allowed = async () =>
@@ -155,5 +164,6 @@ export function tableControls<Result>(
     const body = payload(ports.render({ op: "publish" }, result), ports.origin);
     return panels.publish(channelId, interactionId, body, allowed);
   };
+  return Object.assign(run, panels.read ? { binding: panels.read } : {});
 }
 export type TableControls = ReturnType<typeof tableControls>;

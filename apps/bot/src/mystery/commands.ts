@@ -106,6 +106,12 @@ export const adminControls = [
   ),
 ];
 export function parseMystery(data: Record<string, unknown>) {
+  if (
+    data.type === 1 &&
+    (data.name === "游戏管理" || data.name === "游戏设置") &&
+    (data.options === undefined || (Array.isArray(data.options) && data.options.length === 0))
+  )
+    return { name: "首页", values: {} as Record<string, string> };
   if (data.type !== 1 || !Array.isArray(data.options) || data.options.length !== 1) return;
   const item: unknown = data.options[0];
   if (!record(item) || item.type !== 1) return;

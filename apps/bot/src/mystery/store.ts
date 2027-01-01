@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { emptyAccess, type GameAccess, isGameAccess } from "./access.js";
+import type { LineMemory } from "./flavor.js";
 import type { Match } from "./match.js";
 import { isParameters, type Parameters } from "./parameters.js";
 import { emptyRecords, type Records } from "./records.js";
@@ -18,6 +19,7 @@ export interface Room {
   match?: Match;
   result?: string;
   info: string;
+  lineMemory?: LineMemory;
   openCharge?: number;
   pendingMutes?: { user: string; id: string; seconds: number; segment: number }[];
   dirty?: boolean;

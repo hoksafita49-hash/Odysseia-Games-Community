@@ -187,7 +187,7 @@ it("新旧面板按本区目录选择桌游，烽火三国合并展示且两个�
   };
   for (const id of ["80", "81", "82"]) {
     enabled = id !== "81";
-    expect(await table("51", id, here, "发布面板")).toBe("已发布");
+    expect(await table("52", id, here, "发布面板", undefined, member("52", "61"))).toBe("已发布");
     const body = JSON.stringify(rows.at(-1));
     expect(body).toContain('"custom_id":"og:1:game"');
     expect(body).toContain('"value":"x1"');
@@ -226,14 +226,22 @@ it("按本区可用游戏发布，撤权后禁止发布，关闭与手动解散�
     excluded: false,
     tableAllowed: true,
   };
-  expect(await table("51", "80", here, "发布面板")).toBe("已发布");
+  for (const op of ["发布面板", "删除面板"] as const) {
+    expect(await table("51", "71", here, op, undefined, member("51", "60"))).toContain("仅管理组");
+    expect(await table("51", "72", here, op)).toContain("仅管理组");
+    expect(await table("51", "73", here, op, undefined, member("52", "61"))).toContain("仅管理组");
+  }
+  expect(panels.remove).not.toHaveBeenCalled();
+  expect(await table("52", "80", here, "发布面板", undefined, member("52", "61"))).toBe("已发布");
   expect(panels.publish).toHaveBeenCalledTimes(1);
   expect(await table("51", "81", here, "解散招募")).toContain("没有");
   expect(offers.refreshArea).toHaveBeenCalledWith(here, false);
   available = false;
-  expect(await table("51", "82", here, "发布面板")).toContain("请先");
+  expect(await table("52", "82", here, "发布面板", undefined, member("52", "61"))).toContain(
+    "请先",
+  );
   expect(panels.publish).toHaveBeenCalledTimes(1);
-  expect(await table("51", "83", here, "删除面板")).toBe("已删除");
+  expect(await table("52", "83", here, "删除面板", undefined, member("52", "61"))).toBe("已删除");
   expect(await table("51", "84", here, "关闭", "x1")).toContain("1 个");
   expect(offers.refreshArea).toHaveBeenCalledWith(here, true);
   expect(request.mock.calls.map(([q]) => q.op)).toEqual([
