@@ -156,7 +156,6 @@ it("新旧面板按本区目录选择桌游，烽火三国合并展示且两个�
     },
     remove: vi.fn(async () => "已删除"),
   };
-  const offers = { refreshArea: vi.fn(async () => {}) };
   const ports: BotPorts<FriendResult> = {
     applicationId: "10",
     guildId: "20",
@@ -177,7 +176,7 @@ it("新旧面板按本区目录选择桌游，烽火三国合并展示且两个�
     authorize: () => false,
     recruitAllowed: () => true,
   };
-  const table = tableControls(ports, panels, offers, payload, new AbortController().signal);
+  const table = tableControls(ports, panels, payload, new AbortController().signal);
   const here = {
     guildId: "20",
     channelId: "30",
@@ -187,25 +186,23 @@ it("新旧面板按本区目录选择桌游，烽火三国合并展示且两个�
   };
   for (const id of ["80", "81", "82"]) {
     enabled = id !== "81";
-    expect(await table("52", id, here, "发布面板", undefined, member("52", "61"))).toBe("已发布");
+    expect(await table("52", id, here, "发布面板", member("52", "61"))).toBe("已发布");
     const body = JSON.stringify(rows.at(-1));
     expect(body).toContain('"custom_id":"og:1:game"');
     expect(body).toContain('"value":"x1"');
     expect(body.match(/"value":"fh"/g)?.length ?? 0).toBe(enabled ? 1 : 0);
   }
 });
-it("按本区可用游戏发布，撤权后禁止发布，关闭与手动解散分开处理", async () => {
+it("按本区可用游戏发布，撤权后禁止发布，关闭或过期解散操作不得触及招募", async () => {
   const origin = "https://play.example.org";
   const panels = { publish: vi.fn(async () => "已发布"), remove: vi.fn(async () => "已删除") };
-  const offers = { refreshArea: vi.fn(async () => {}) };
   let available = true;
-  const request = vi.fn<BotPorts<FriendResult>["game"]["request"]>(async (input) => ({
+  const request = vi.fn<BotPorts<FriendResult>["game"]["request"]>(async () => ({
     status: "ok",
     games: ["x1"],
     online: 1,
     waiting: 1,
     playing: 0,
-    released: input.op === "releaseClosed" ? 1 : 0,
   }));
   const ports: BotPorts<FriendResult> = {
     applicationId: "10",
@@ -218,7 +215,7 @@ it("按本区可用游戏发布，撤权后禁止发布，关闭与手动解散�
     authorize: () => false,
     recruitAllowed: () => available,
   };
-  const table = tableControls(ports, panels, offers, (v) => v, new AbortController().signal);
+  const table = tableControls(ports, panels, (v) => v, new AbortController().signal);
   const here = {
     guildId: "20",
     channelId: "30",
@@ -227,32 +224,21 @@ it("按本区可用游戏发布，撤权后禁止发布，关闭与手动解散�
     tableAllowed: true,
   };
   for (const op of ["发布面板", "删除面板"] as const) {
-    expect(await table("51", "71", here, op, undefined, member("51", "60"))).toContain("仅管理组");
+    expect(await table("51", "71", here, op, member("51", "60"))).toContain("仅管理组");
     expect(await table("51", "72", here, op)).toContain("仅管理组");
-    expect(await table("51", "73", here, op, undefined, member("52", "61"))).toContain("仅管理组");
+    expect(await table("51", "73", here, op, member("52", "61"))).toContain("仅管理组");
   }
   expect(panels.remove).not.toHaveBeenCalled();
-  expect(await table("52", "80", here, "发布面板", undefined, member("52", "61"))).toBe("已发布");
+  expect(await table("52", "80", here, "发布面板", member("52", "61"))).toBe("已发布");
   expect(panels.publish).toHaveBeenCalledTimes(1);
-  expect(await table("51", "81", here, "解散招募")).toContain("没有");
-  expect(offers.refreshArea).toHaveBeenCalledWith(here, false);
   available = false;
-  expect(await table("52", "82", here, "发布面板", undefined, member("52", "61"))).toContain(
-    "请先",
-  );
+  expect(await table("52", "82", here, "发布面板", member("52", "61"))).toContain("请先");
   expect(panels.publish).toHaveBeenCalledTimes(1);
-  expect(await table("52", "83", here, "删除面板", undefined, member("52", "61"))).toBe("已删除");
-  expect(await table("51", "84", here, "关闭", "x1")).toContain("1 个");
-  expect(offers.refreshArea).toHaveBeenCalledWith(here, true);
-  expect(request.mock.calls.map(([q]) => q.op)).toEqual([
-    "publish",
-    "dismissRecruitment",
-    "releaseClosed",
-  ]);
-  expect(request.mock.calls.at(-1)?.[0]).toMatchObject({
-    actorId: "51",
-    channelId: "30",
-    parentId: "31",
-    game: "x1",
-  });
+  expect(await table("52", "83", here, "删除面板", member("52", "61"))).toBe("已删除");
+  for (const action of ["关闭", "解散招募"]) {
+    await Reflect.apply(table, undefined, ["52", "84", here, action, member("52", "61")]);
+  }
+  expect(request.mock.calls.map(([q]) => q.op)).toEqual(["publish"]);
+  expect(panels.publish).toHaveBeenCalledTimes(1);
+  expect(panels.remove).toHaveBeenCalledTimes(1);
 });

@@ -34,7 +34,6 @@ export function settings(
   stop: AbortSignal,
   table: Table,
   enabled: readonly string[],
-  release: (channel: string) => Promise<void>,
 ) {
   const { state, access } = store;
   return async function configure(
@@ -184,12 +183,9 @@ export function settings(
     if (name === "发布面板" || name === "删除面板") {
       if (all) return "请指定单个区域。";
       if (name === "发布面板" && !gameOpen(access, area, "table")) return "请先开启网页桌游。";
-      return audit(await table(user, id, area, name, undefined, entry));
+      return audit(await table(user, id, area, name, entry));
     }
-    let web = false,
-      mini = false;
     const reply: string[] = [];
-    let specific: GameKey | undefined;
     if (
       name === "区域规则" &&
       admin &&
@@ -198,7 +194,6 @@ export function settings(
       (v.操作 === "排除" || v.操作 === "移除")
     ) {
       await areas.manage(entry, v.操作 === "排除" ? "exclude" : "remove", channel, current, parent);
-      web = mini = true;
       reply.push(
         v.操作 === "排除"
           ? "本区及下属区域已排除。"
@@ -215,7 +210,6 @@ export function settings(
         if (!change || !["默认", "开放", "禁止"].includes(change)) continue;
         const flag = change === "默认" ? null : change === "开放";
         if (group === "table") {
-          web = true;
           if (!all) {
             if (flag === true)
               await areas.manage(
@@ -236,7 +230,7 @@ export function settings(
             )
               await areas.manage(entry, "remove", channel, current, parent);
           }
-        } else mini = true;
+        }
         if (!isThread && local.owner) delete local.owner[group];
         setGameOpen(access, area, "manager", group, here ? null : flag);
         if (here && flag !== null) {
@@ -267,82 +261,36 @@ export function settings(
           continue;
         if (setGameOpen(access, area, rank, g, next)) count++;
       }
-      web = group === "table";
-      mini = !web;
       reply.push(`已保存 ${count} 款游戏设置，管理限制仍优先。`);
     } else if (name === "单款设置") {
       if (!target || target === "mystery" || !["开启", "关闭", "继承"].includes(v.操作 ?? ""))
         return "请填写完整游戏名和开启、关闭或继承。";
-      specific = target;
       if (!setGameOpen(access, area, rank, target, v.操作 === "继承" ? null : v.操作 === "开启"))
         return "本区受管理设置限制，未更改。";
-      web = tableGames.some((k) => k === target);
-      mini = !web;
       reply.push(
         `${names[target]}已保存。实际状态：${gameOpen(access, area, target) ? "开启" : "关闭，请核对大类和区域设置。"}`,
       );
     } else {
       if (
         !["网页桌游", "神秘小游戏", "两类全部"].includes(v.类别 ?? "") ||
-        !["开启", "关闭", "继承", "解散招募"].includes(name)
+        !["开启", "关闭", "继承"].includes(name)
       )
         return "请选择网页桌游、神秘小游戏或两类全部。";
-      web = v.类别 !== "神秘小游戏";
-      mini = v.类别 !== "网页桌游";
-      if (name !== "解散招募") {
-        const flag = name === "继承" ? null : name === "开启";
-        if (web)
-          reply.push(
-            (await setTables(areas, store, entry, rank, area, flag, current, parent, stop)).text,
-          );
-        if (mini)
-          reply.push(
-            setGameOpen(access, area, rank, "mystery", flag)
-              ? "小游戏设置已保存。"
-              : "小游戏受管理设置限制，未更改。",
-          );
-      } else if (all) return "解散招募请指定一个实际位置。";
+      const web = v.类别 !== "神秘小游戏";
+      const mini = v.类别 !== "网页桌游";
+      const flag = name === "继承" ? null : name === "开启";
+      if (web)
+        reply.push(
+          (await setTables(areas, store, entry, rank, area, flag, current, parent, stop)).text,
+        );
+      if (mini)
+        reply.push(
+          setGameOpen(access, area, rank, "mystery", flag)
+            ? "小游戏设置已保存。"
+            : "小游戏受管理设置限制，未更改。",
+        );
     }
-    if (name !== "解散招募") store.policy();
-    if (mini) {
-      let count = 0;
-      for (const [cid, r] of Object.entries(state.rooms)) {
-        if (
-          r.match ||
-          r.result ||
-          (!all && cid !== channel && (name === "解散招募" || r.parentId !== channel))
-        )
-          continue;
-        if (
-          name === "解散招募" ||
-          !gameOpen(access, accessArea(await areas.read(), cid, r.parentId), r.game)
-        ) {
-          await release(cid);
-          count++;
-        }
-      }
-      if (count || name === "解散招募") reply.push(`已解散 ${count} 场小游戏招募。`);
-    }
-    if (
-      web &&
-      (name === "解散招募" ||
-        name === "批量单款" ||
-        name === "区域设置" ||
-        name === "区域规则" ||
-        name === "关闭" ||
-        name === "继承" ||
-        v.操作 === "关闭" ||
-        v.操作 === "继承")
-    )
-      reply.push(
-        await table(
-          user,
-          id,
-          area,
-          name === "解散招募" ? "解散招募" : "关闭",
-          tableGames.find((g) => g === specific),
-        ),
-      );
+    store.policy();
     return audit(reply.filter(Boolean).join("\n"));
   };
 }

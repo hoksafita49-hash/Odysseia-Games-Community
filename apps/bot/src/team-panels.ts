@@ -206,7 +206,14 @@ export function teamPanels<Result>(
     const roleIds = own ? source.roleIds : proof && (await currentRoles(rest, proof));
     const auth =
       proof && Array.isArray(roleIds) && roleIds.every(isId)
-        ? { ...entry, channelType, proof, roleIds, op: "team" as const }
+        ? {
+            ...entry,
+            channelType,
+            proof,
+            roleIds,
+            op: "team" as const,
+            existingRecruitment: true as const,
+          }
         : undefined;
     const permitted = async () =>
       !!auth && live() && (await ports.authorize(auth)) === true && live();

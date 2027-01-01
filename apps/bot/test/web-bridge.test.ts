@@ -189,6 +189,49 @@ function setup(isolated?: "fh5" | "fh8") {
 }
 const source = { guildId: "20", channelId: "31", parentId: "30" };
 const envelope = { source, actorId: "51", revision: "normal", game: "x1", teamId };
+it("仅服务端已发招募可以补回关闭区，复查真实父级、成员资格与可见性，不恢复发起权", async () => {
+  const f = setup();
+  f.state.rules = { guildId: "20", allowedIds: [], excludedIds: ["30"] };
+  const query = { guildId: "20", actorId: "52" };
+  const existing = [{ channelId: "31", parentId: "30" }];
+  const list = (areas: unknown) =>
+    dispatchWeb(f.bridge, "20", "/areas", { ...query, existing: areas }, signal);
+  expect(await list([])).toEqual({ ok: true, areas: [] });
+  expect(await list(existing)).toMatchObject({ ok: true, areas: [{ id: "31", parentId: "30" }] });
+  expect(await list([{ channelId: "31" }])).toEqual({ ok: true, areas: [] });
+  expect(await list([{ channelId: "31", parentId: "32" }])).toEqual({ ok: true, areas: [] });
+  expect(await list([{ ...existing[0], canView: true }])).toEqual({ ok: false });
+  expect(await list(Array(33).fill(existing[0]))).toEqual({ ok: false });
+  expect(await list(null)).toEqual({ ok: false });
+  expect(await dispatchWeb(f.bridge, "20", "/proof", { actorId: "52", source }, signal)).toEqual({
+    ok: false,
+  });
+  expect(
+    await dispatchWeb(
+      f.bridge,
+      "20",
+      "/recruit",
+      { ...envelope, type: "recruit", recruitVersion: 8 },
+      signal,
+    ),
+  ).toEqual({ ok: false });
+  expect(f.update).not.toHaveBeenCalled();
+  f.state.withdrawn = true;
+  expect(
+    await dispatchWeb(
+      f.bridge,
+      "20",
+      "/recruit",
+      { ...envelope, type: "withdraw", recruitVersion: 8 },
+      signal,
+    ),
+  ).toEqual({ ok: true });
+  for (const key of ["targetRole", "threadMember", "visible"] as const) {
+    f.state[key] = false;
+    expect(await list(existing)).toEqual({ ok: true, areas: [] });
+    f.state[key] = true;
+  }
+});
 function batch(expiresAt: number, via: string) {
   return {
     ...envelope,

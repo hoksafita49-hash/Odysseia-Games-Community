@@ -266,9 +266,10 @@ export function mountRooms<S>(
           grant.discordId,
           canWatch(link),
           (game: string) => canDisplay(link.socket, game),
+          directory,
         );
         if (!t || !canDisplay(link.socket, t.game)) return false;
-        const allowed = () => same() && discord.entry.valid(t, grant.discordId);
+        const allowed = () => same() && discord.entry.valid(t, grant.discordId, directory);
         if (!allowed()) return false;
         if (t.kind === "watch") {
           if (!observe(link, t)) return false;

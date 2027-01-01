@@ -12,6 +12,7 @@ import type { recruitment } from "./recruitment.js";
 import { isTeamId } from "./team-panels.js";
 
 type Region = Omit<Entry, "actorId">;
+export type ExistingArea = Pick<Region, "channelId" | "parentId">;
 type Sources = Readonly<{
   read: () => Promise<AreaRules>;
   // 仅接本服已登记的真实帖子、子区位置，不能从网页传入任意待查频道。
@@ -56,7 +57,11 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       ports.entryRevision?.() === revision
     );
   }
-  async function scope(actorId: string, signal: AbortSignal) {
+  async function scope(
+    actorId: string,
+    signal: AbortSignal,
+    existing: readonly ExistingArea[] = [],
+  ) {
     const revision = ports.entryRevision?.() ?? "";
     if (!revision || !open(signal, revision) || !isId(actorId) || actorId === applicationId) return;
     const rules = await sources.read();
@@ -80,6 +85,9 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       )
         candidates.set(item.channelId, item.parentId);
     }
+    // 已关闭区域只接受房间服务提供的在招位置，不能由浏览器指定，也不据此开放新游戏。
+    const prior = new Map(existing.map((item) => [item.channelId, item.parentId]));
+    for (const [id, parentId] of prior) candidates.set(id, parentId);
     // 缓存只在本次调用内共享，跨服、跨请求均不延续。
     const channels = new Map<string, Promise<unknown>>();
     const roles = new Map<string, ReturnType<typeof currentRoles>>();
@@ -105,7 +113,8 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       if (parentId !== undefined && (!isId(parentId) || id === parentId || parentId === guildId))
         return;
       const expected = candidates.get(id);
-      if (expected !== undefined && parentId !== expected) return;
+      const continuing = prior.has(id);
+      if ((continuing || expected !== undefined) && parentId !== expected) return;
       const parent = parentId ? await channel(parentId) : undefined;
       const area = describeArea(guildId, id, raw, parent);
       const resolved =
@@ -115,7 +124,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         ports.classifyText
           ? await ports.classifyText(parent, parentId)
           : rules;
-      if (!areaAllowed(resolved, area.parentId ? [id, area.parentId] : [id])) return;
+      if (!continuing && !areaAllowed(resolved, area.parentId ? [id, area.parentId] : [id])) return;
       const channelType = raw.type;
       async function grant(person: string, op: "join" | "invite" | "recruit" | "withdraw") {
         if (!open(signal, revision)) return;
@@ -131,11 +140,19 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         roles.set(person, request);
         const roleIds = await request;
         if (!Array.isArray(roleIds) || !roleIds.every(isId)) return;
-        const auth: Authorization = { ...entry, proof, channelType, roleIds, op };
+        const existingRecruitment = continuing && (op === "join" || op === "withdraw");
+        const auth: Authorization = {
+          ...entry,
+          proof,
+          channelType,
+          roleIds,
+          op,
+          ...(existingRecruitment ? { existingRecruitment: true } : {}),
+        };
         if (
           (await ports.authorize(auth)) !== true ||
           !open(signal, revision) ||
-          ports.recruitAllowed?.(id, area.parentId) !== true
+          (!existingRecruitment && ports.recruitAllowed?.(id, area.parentId) !== true)
         )
           return;
         return { entry, auth };
@@ -147,10 +164,14 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       if (!place || !(await place.grant(actorId, "join"))) return;
       return place.area;
     }
-    return { revision, ids: candidates.keys(), lookup, visible };
+    return { revision, ids: candidates.keys(), lookup, visible, prior };
   }
-  async function getVisibleAreas(actorId: string, signal: AbortSignal): Promise<Area[]> {
-    const query = await scope(actorId, signal);
+  async function getVisibleAreas(
+    actorId: string,
+    signal: AbortSignal,
+    existing?: readonly ExistingArea[],
+  ): Promise<Area[]> {
+    const query = await scope(actorId, signal, existing);
     if (!query) return [];
     const result: Area[] = [];
     for (const id of query.ids) {
@@ -159,7 +180,10 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       if (area) result.push(area);
     }
     return open(signal, query.revision)
-      ? result.filter((area) => ports.recruitAllowed?.(area.id, area.parentId) === true)
+      ? result.filter(
+          (area) =>
+            query.prior.has(area.id) || ports.recruitAllowed?.(area.id, area.parentId) === true,
+        )
       : [];
   }
   async function memberProof(actorId: string, channelId: string, signal: AbortSignal) {
@@ -199,7 +223,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       (type !== "recruit" && type !== "withdraw")
     )
       return false;
-    const query = await scope(actorId, signal);
+    const query = await scope(actorId, signal, type === "withdraw" ? [input] : []);
     const place = await query?.lookup(channelId);
     if (!place || place.area.parentId !== input.parentId) return false;
     const sender = await place.grant(actorId, type);
@@ -353,8 +377,8 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
   }
   return {
     enabledGames: ports.enabledGames,
-    getVisibleAreas: (actorId: string, signal: AbortSignal) =>
-      getVisibleAreas(actorId, signal).catch(() => []),
+    getVisibleAreas: (actorId: string, signal: AbortSignal, existing?: readonly ExistingArea[]) =>
+      getVisibleAreas(actorId, signal, existing).catch(() => []),
     memberProof: (actorId: string, channelId: string, signal: AbortSignal) =>
       memberProof(actorId, channelId, signal).catch(() => undefined),
     forwardInvite: (input: WebInvitation, signal: AbortSignal) =>

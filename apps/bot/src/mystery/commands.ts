@@ -56,6 +56,7 @@ export const mysteryCommand = {
 };
 const category = arg("类别", "网页桌游、神秘小游戏或两类全部");
 const zone = arg("区域", "目标频道或帖子 ID，省略为当前位置，全服请输入全服", false);
+// 旧指令结构用于原地升级时校验归属，不再注册旧子指令。
 function controls(manager: boolean) {
   const loc = manager ? [zone] : [];
   return [
@@ -115,6 +116,7 @@ export function parseMystery(data: Record<string, unknown>) {
   if (data.type !== 1 || !Array.isArray(data.options) || data.options.length !== 1) return;
   const item: unknown = data.options[0];
   if (!record(item) || item.type !== 1) return;
+  if (item.name === "解散招募") return;
   const list =
     data.name === mysteryCommand.name
       ? mysteryCommand.options

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { type Rest, record } from "../src/discord-rest.js";
 import { areaGroup, guildCommands, slash } from "../src/guild-commands.js";
-import { adminControls, settingsCommand } from "../src/mystery/commands.js";
+import { adminControls, parseMystery, settingsCommand } from "../src/mystery/commands.js";
 
 const path = "/applications/10/guilds/20/commands";
 const previous = [
@@ -284,5 +284,19 @@ it("已安装区域组出现陌生子项、改名参数、可选参数、额外�
     else list.options = [{ type: 3, name: "id" }];
     await expect(f.run(true)).rejects.toMatchObject({ code: "BOT_CONFIG" });
     expect(f.rest.mock.calls).toEqual([["GET", path]]);
+  }
+});
+
+it("只识别升级前的指令结构，不再执行旧的代解散子指令", () => {
+  for (const name of ["游戏管理", "游戏设置"]) {
+    expect(
+      parseMystery({
+        name,
+        type: 1,
+        options: [
+          { type: 1, name: "解散招募", options: [{ type: 3, name: "类别", value: "两类全部" }] },
+        ],
+      }),
+    ).toBeUndefined();
   }
 });

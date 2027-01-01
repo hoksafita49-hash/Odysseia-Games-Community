@@ -54,17 +54,24 @@ export function lobbyView(
       watchable: true,
     });
   }
+  const games: LobbyView["games"][number][] = data.games.map((g) => ({
+    game: g.game,
+    counts: counts(g),
+    actions: ["quick", "friends", "create", "browse", "watch", "rules"],
+  }));
+  // 区域关闭后，服务端仍可返回本页有效的旧招募。仅开放浏览，不恢复创建入口。
+  for (const row of rooms) {
+    if (row.joinable && !games.some((g) => g.game === row.game)) {
+      games.push({ game: row.game, counts: {}, actions: ["browse", "rules"] });
+    }
+  }
   const seat = data.seat;
   return {
     region,
     server: areas.find((a) => a.id === region)?.guild ?? "",
     regions: areas.map((a) => ({ id: a.id, name: a.name, server: a.guild })),
     counts: counts(data.counts),
-    games: data.games.map((g) => ({
-      game: g.game,
-      counts: counts(g),
-      actions: ["quick", "friends", "create", "browse", "watch", "rules"],
-    })),
+    games,
     rooms,
     page: data.page,
     pages: data.pages,

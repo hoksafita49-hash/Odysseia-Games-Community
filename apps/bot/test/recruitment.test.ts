@@ -18,6 +18,7 @@ async function fixture() {
   const calls: string[] = [];
   const requests: GameRequest[] = [];
   const tasks: Promise<unknown>[] = [];
+  let gameOpen = true;
   let actor = "10",
     allowed = true;
   let stop = new AbortController();
@@ -61,7 +62,8 @@ async function fixture() {
     guildId: "20",
     allowsGuild: (id) => id === "20",
     authorize: () => false,
-    recruitAllowed: (channel, parent) => allowed && channel === "30" && parent === "29",
+    recruitAllowed: (channel, parent, game) =>
+      allowed && channel === "30" && parent === "29" && (game !== "fog" || gameOpen),
     game: {
       async request(req) {
         requests.push(req);
@@ -116,6 +118,9 @@ async function fixture() {
     },
     revoke: () => {
       allowed = false;
+    },
+    closeGame: () => {
+      gameOpen = false;
     },
     async restart(author = "10") {
       stop.abort();
@@ -230,14 +235,55 @@ it("同毫秒重新发布时仅新按钮可用，到期即失效，不等待卡�
     await f.close();
   }
 });
-it.each(["仅撤回", "区域撤销", "绑定异常"] as const)(
+it("关闭单款后不能补发新卡，已有卡在发起人撤回后由房态复核自动清理", async () => {
+  vi.useFakeTimers({ now: 1_900_000_000_000 });
+  const f = await fixture();
+  try {
+    await f.update("101");
+    f.closeGame();
+    await f.advance(8000);
+    expect(await f.click()).toMatchObject({ op: "publicJoin", recruitVersion: 4 });
+    f.set({ status: "no_room" });
+    await f.advance(8000);
+    expect(f.calls.at(-1)).toBe("DELETE /channels/30/messages/40");
+    f.set({ status: "ok", recruitVersion: 5 });
+    expect(await f.update("102")).toBe(false);
+    expect(f.calls.filter((v) => v.startsWith("POST"))).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
+it("关闭区域后禁止新发，已有招募原卡仍可加入和重启恢复，发起人撤回后正常清理", async () => {
+  const f = await fixture();
+  const fresh = await fixture();
+  try {
+    await f.update("107");
+    f.revoke();
+    fresh.revoke();
+    expect(await fresh.update("108")).toBe(false);
+    expect(fresh.calls).toEqual([]);
+    expect(await f.click()).toMatchObject({ op: "publicJoin", recruitVersion: 4 });
+    await f.restart();
+    expect(await f.click()).toMatchObject({ op: "publicJoin", recruitVersion: 4 });
+    expect(f.calls.filter((s) => s.startsWith("DELETE"))).toHaveLength(0);
+    expect(await f.click("30", 3)).toBeUndefined();
+    f.set({ status: "no_room" });
+    await f.update();
+    expect(f.calls.at(-1)).toBe("DELETE /channels/30/messages/40");
+    expect(await f.click()).toBeUndefined();
+  } finally {
+    await f.close();
+    await fresh.close();
+  }
+});
+it.each(["仅撤回", "区域不符", "绑定异常"] as const)(
   "重启时复核原卡和有效区域，%s 后不补发也不动无关消息",
   async (reason) => {
     const f = await fixture();
     try {
       await f.update("104");
       if (reason === "仅撤回") f.set({ status: "no_room" });
-      if (reason === "区域撤销") f.revoke();
+      if (reason === "区域不符") f.set({ status: "wrong_area" });
       await f.restart(reason === "绑定异常" ? "99" : "10");
       expect(f.calls.filter((s) => s.startsWith("POST"))).toHaveLength(1);
       expect(f.calls.filter((s) => s.startsWith("DELETE"))).toHaveLength(

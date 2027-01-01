@@ -84,10 +84,7 @@ function createMystery(
     return !!proof && player(await currentRoles(rest, proof));
   }
   const game = rooms(store, fx, cards, eligible);
-  const configure = settings(store, areas, rest, stop, table, enabled, async (channel) => {
-    const r = state.rooms[channel];
-    if (r && !r.match) await cards.discard(channel, r);
-  });
+  const configure = settings(store, areas, rest, stop, table, enabled);
   const desk = management(store, areas, rest, configure, table, enabled);
   async function handle(ctx: Context) {
     const { actor: user, channel, event, data, id, member } = ctx;
@@ -363,20 +360,6 @@ function createMystery(
   }
   stop.addEventListener("abort", () => clearTimeout(timer), { once: true });
   arm();
-  function close(channel: string, actorId: string, interactionId: string) {
-    return enqueue(async () => {
-      const current = await areas.read();
-      for (const [cid, r] of Object.entries(state.rooms)) {
-        if (
-          !r.match &&
-          (cid === channel || r.parentId === channel) &&
-          !gameOpen(access, accessArea(current, cid, r.parentId), r.game)
-        )
-          await cards.discard(cid, r);
-      }
-      await table(actorId, interactionId, accessArea(current, channel), "关闭");
-    });
-  }
   async function route(ctx: Context) {
     const { token, id, data, event } = ctx;
     const callback = "/interactions/" + id + "/" + token + "/callback";
@@ -413,7 +396,7 @@ function createMystery(
     if (modal) await rest("POST", callback, { type: 4, data: { ...body, flags: 64 } });
     else await rest("PATCH", "/webhooks/" + app + "/" + token + "/messages/@original", body);
   }
-  return Object.assign(route, { close });
+  return route;
 }
 
 // 既有桌游入口不依赖小游戏存档。不可读时保留原件，拒绝小游戏写入。
@@ -423,14 +406,11 @@ export function mystery(...args: Parameters<typeof createMystery>) {
   } catch {
     const rest = args[4];
     process.stderr.write("小游戏存档不可用，小游戏暂停。\n");
-    return Object.assign(
-      async (ctx: Context) => {
-        await rest("POST", "/interactions/" + ctx.id + "/" + ctx.token + "/callback", {
-          type: 4,
-          data: { flags: 64, content: "小游戏暂时无法读取，请稍后重试。" },
-        });
-      },
-      { close: async (_channel: string, _actor: string, _interaction: string) => {} },
-    );
+    return async (ctx: Context) => {
+      await rest("POST", "/interactions/" + ctx.id + "/" + ctx.token + "/callback", {
+        type: 4,
+        data: { flags: 64, content: "小游戏暂时无法读取，请稍后重试。" },
+      });
+    };
   }
 }

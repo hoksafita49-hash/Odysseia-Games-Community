@@ -119,7 +119,7 @@ export function controls(r: Room) {
       ...(r.target ? [{ id: "decline", label: "拒绝" }] : []),
       ...(r.game === "pressure" ? [{ id: "leave", label: "退出招募" }] : []),
     );
-    row({ id: "cancel", label: "取消招募" }, rules);
+    row({ id: "cancel", label: "发起人取消招募" }, rules);
     return rows;
   }
   const has = (keys: string[]) => m.buttons.filter((b) => keys.includes(b.id));

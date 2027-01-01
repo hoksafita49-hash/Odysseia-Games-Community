@@ -1,5 +1,5 @@
 import { RetryLater } from "../discord-rest.js";
-import { type AccessArea, cooldownMinutes, cooldownUntil, gameOpen } from "./access.js";
+import { type AccessArea, cooldownMinutes, cooldownUntil } from "./access.js";
 import { type effects, validNick } from "./effects.js";
 import { flavor, gameRules, privateLine } from "./flavor.js";
 import { type Match, startMatch, stepMatch } from "./match.js";
@@ -50,8 +50,9 @@ export function rooms(
   }
   async function begin(channel: string, area: AccessArea, r: Room, now: number) {
     const host = r.players[0];
-    if (!host || !gameOpen(access, area, r.game) || cooldownUntil(access, host, r.game, now))
-      return finish(channel, r, "本区已关闭或发起人正在冷却，未开局。");
+    // 开放开关只决定能否新发招募。已发招募仍按原期限应战，开局再次核对资格和冷却。
+    if (!host || cooldownUntil(access, host, r.game, now))
+      return finish(channel, r, "无法确认发起人或仍在冷却，未开局。");
     const ok = await Promise.all(r.players.map((p) => eligible(p, area, r.channelType)));
     if (!ok[0]) return finish(channel, r, "无法核实发起人资格，未开局。");
     r.players = r.players.filter((_, i) => ok[i]);
@@ -236,6 +237,11 @@ export function rooms(
     const channel = area.channelId;
     if (r.dirty || r.result || r.until <= now) return "本轮已结束或正在同步。";
     if (action === "gameinfo") return gameRules(r, state.parameters);
+    if (action === "cancel") {
+      if (r.match) return "游戏已经开始，不能取消招募。";
+      if (user !== r.players[0]) return "只有招募发起人本人可以取消。";
+      return finish(channel, r, `${flavor(r, "cancel")} 未计算冷却。`);
+    }
     if (r.match?.done) {
       if (r.match.winner !== user) return "仅本局胜者可以选择。";
       if (action === "rename" && validNick(nick)) return choose(channel, r, now, nick);
@@ -244,18 +250,13 @@ export function rooms(
     }
     if (r.match) return move(channel, r, user, action, now);
     const host = r.players[0];
-    if ((action === "cancel" && host === user) || (action === "decline" && r.target === user))
-      return finish(
-        channel,
-        r,
-        `${flavor(r, action === "cancel" ? "cancel" : "decline")} 未计算冷却。`,
-      );
+    if (action === "decline" && r.target === user)
+      return finish(channel, r, `${flavor(r, "decline")} 未计算冷却。`);
     if (action === "leave" && r.game === "pressure" && host !== user && r.players.includes(user)) {
       r.players = r.players.filter((u) => u !== user);
       r.info = `${member(user)} 退出招募。`;
       return show(channel, r, "已退出招募。");
     }
-    if (!gameOpen(access, area, r.game)) return "此处已关闭，不能开始新局。";
 
     if (
       action !== "join" ||

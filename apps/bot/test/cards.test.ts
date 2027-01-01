@@ -365,6 +365,8 @@ describe("首阶段装配", () => {
       expect(text).toMatch(/逐一邀请/);
       expect(text).toMatch(/提前.*网页.*每位玩家.*准备/);
       expect(text).not.toContain("/游戏");
+      expect(text).toContain("「游戏设置」");
+      expect(text).not.toMatch(/自助开启|自助关闭/);
       expect(text).not.toMatch(/双方|炸弹猫|骗子酒馆/);
       expect(JSON.stringify(ports.render({ op: "help" }, ok))).not.toMatch(/斗地主|麻将/);
       expect(ports.decode({ component_type: 2, custom_id: "og:1:rules:d1" })).toBeUndefined();

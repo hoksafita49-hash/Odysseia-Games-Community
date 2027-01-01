@@ -22,6 +22,8 @@ export interface WebLobbyContext {
   revision: string;
   /** 当前操作的会话、连接、准入和原区访问证明仍有效。 */
   current(): boolean;
+  /** 撤回本区末张招募后只可确认本次操作，不再读取区域内容。 */
+  confirmRelease?(): boolean;
   /** 仅用于可检索的在线名册。不得捕获已经关闭的单次请求。 */
   present(): boolean;
   arrived(): Promise<void>;
@@ -59,6 +61,7 @@ type Actor = {
   ctx: WebLobbyContext;
   receiptScope: string;
   current: () => boolean;
+  released?: boolean;
   key: (purpose: string, value: string) => string;
 };
 const gameNames: Record<WebLobbyGame, string> = {
@@ -113,7 +116,9 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
     for (const via of port.via ?? (["dm"] as const))
       if ((via === "channel" || via === "dm") && !deliveries.includes(via)) deliveries.push(via);
   function active(m: Member) {
-    return now() < m.expiresAt && m.present() && entry.lobbyRevision(m.source) === m.revision;
+    return (
+      now() < m.expiresAt && m.present() && entry.lobbyRevision(m.source, directory) === m.revision
+    );
   }
   function register(ctx: WebLobbyContext) {
     const m: Member = {
@@ -334,7 +339,10 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
           .browse(ctx.source, ctx.revision)
           .filter(
             (r) =>
-              open.includes(r.game) && r.publicSlots > 0 && r.roomId !== seat?.roomId && !r.playing,
+              (open.includes(r.game) || !!r.recruitUntil) &&
+              r.publicSlots > 0 &&
+              r.roomId !== seat?.roomId &&
+              !r.playing,
           );
     const rows = visible
       .filter((r) => !filter || r.game === filter)
@@ -364,7 +372,7 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
     }
     const displayed = directory
       .visibleTables(ctx.player.id, ctx.source)
-      .filter((r) => open.includes(r.game));
+      .filter((r) => open.includes(r.game) || visible.some((row) => row.roomId === r.roomId));
     // 只按获准查看的桌并集计数。已失效的可搜索成员不可因此重新进入邀请名单。
     for (const t of displayed) for (const account of t.online) usersHere.add(account);
     const host = (roomId: string) => {
@@ -450,7 +458,7 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
         roomId,
         reservation: seat.reservation,
       };
-      const valid = () => current() && entry.valid(token, ctx.discordId);
+      const valid = () => current() && entry.valid(token, ctx.discordId, directory);
       if (!valid() || !(await directory.claim(ctx.player, token, valid)))
         return { code: "EXPIRED" };
     }
@@ -507,6 +515,8 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
       if (cmd.type === "join") {
         op = "publicJoin";
         args.teamId = cmd.roomId;
+        const card = directory.browse(source, revision, cmd.roomId)[0];
+        if (card?.recruitVersion) args.recruitVersion = card.recruitVersion;
         if (cmd.switchFrom) args.switchFrom = cmd.switchFrom;
       }
     } else if (cmd.type === "accept" || cmd.type === "decline") {
@@ -613,7 +623,40 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
           return { code: "UNAVAILABLE" };
       }
     }
-    if (!current()) return { code: "UNAUTHORIZED" };
+    if (
+      seat?.recruitVersion &&
+      (cmd.type === "withdraw" || cmd.type === "disband" || cmd.type === "leave")
+    ) {
+      actor.released = true;
+      allowed = () =>
+        current() ||
+        (ctx.confirmRelease?.() ?? (ctx.current() && ctx.present() && now() < ctx.expiresAt));
+    }
+    if (!allowed()) return { code: "UNAUTHORIZED" };
+    if (
+      actor.released &&
+      seat?.host &&
+      seat.recruitVersion &&
+      (cmd.type === "disband" || cmd.type === "leave") &&
+      !directory.hostAccount(seat.roomId) &&
+      port.recruit
+    ) {
+      const { roomId: teamId, game, recruitVersion } = seat;
+      const live = () => allowed() && !directory.hostAccount(teamId);
+      if (
+        !(await port.recruit({
+          source,
+          revision,
+          actorId,
+          teamId,
+          game,
+          recruitVersion,
+          type: "withdraw",
+          current: live,
+        }))
+      )
+        return { code: "DELIVERY_FAILED" };
+    }
     if (
       cmd.type === "create" ||
       cmd.type === "accept" ||
@@ -717,7 +760,7 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
         now() < ctx.expiresAt &&
         ctx.current() &&
         ctx.present() &&
-        ctx.revision === entry.lobbyRevision(ctx.source);
+        ctx.revision === entry.lobbyRevision(ctx.source, directory);
       if (!ctx?.sessionId || !id(ctx.discordId) || !ctx.player?.id || !current())
         return rejected("UNAUTHORIZED");
       const value = webCommand(input, directory.games);
@@ -739,7 +782,7 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
           .digest("base64url")
           .slice(0, 32);
       const receiptScope = hash(JSON.stringify(["lobby-receipt", ...prefix]));
-      const actor = { ctx, key, current, receiptScope };
+      const actor: Actor = { ctx, key, current, receiptScope };
       if (command.type === "receipt") return await checkReceipt(actor, command.actionId);
       const member = users.get(ctx.discordId);
       if (
@@ -785,7 +828,33 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
           if (!saved) return rejected("UNAVAILABLE");
         }
       }
-      if (!current()) return rejected("UNAUTHORIZED");
+      if (!current()) {
+        if (
+          !actor.released ||
+          !(ctx.confirmRelease?.() ?? (ctx.current() && ctx.present() && now() < ctx.expiresAt))
+        )
+          return rejected("UNAUTHORIZED");
+        // 末张卡消失即撤销选区。只回原会话空帧，避免泄露旧名单或把完成操作报成失败。
+        if (error) return rejected(error.code);
+        return {
+          ok: true,
+          state: {
+            scope: key("scope", ""),
+            receiptScope,
+            now: now(),
+            counts: { online: 0, waiting: 0, playing: 0, available: 0, watching: 0 },
+            games: [],
+            rooms: [],
+            spectating: [],
+            inbox: [],
+            page: 1,
+            pages: 1,
+            seat: null,
+            via: [],
+            canRecruit: false,
+          },
+        };
+      }
       const snapshot = await state(actor, command);
       if (!current()) return rejected("UNAUTHORIZED");
       return error ? { ok: false, ...error, state: snapshot } : { ok: true, state: snapshot };

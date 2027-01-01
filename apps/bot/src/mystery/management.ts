@@ -87,7 +87,6 @@ export function management(
         case "minutes":
           go("cool");
           break;
-        case "dismiss":
         case "panels":
         case "games":
         case "cool":
@@ -119,7 +118,7 @@ export function management(
     else if (/^(table|mystery)[012]$/.test(key))
       s.draft[key.startsWith("table") ? "table" : "mystery"] =
         ["默认", "开放", "禁止"][Number(key.at(-1))] ?? "默认";
-    else if (["games", "cool", "panels", "params", "advanced", "dismiss"].includes(key)) go(key);
+    else if (["games", "cool", "panels", "params", "advanced"].includes(key)) go(key);
     else if (key === "tabTable" || key === "tabMini")
       s.group = key === "tabTable" ? "table" : "mystery";
     else if (key === "uniform" || key === "chooseCool") {
@@ -136,10 +135,6 @@ export function management(
       note = await run(key === "delete" ? "删除面板" : "发布面板");
     } else if (key === "exclude" || key === "remove")
       note = await run("区域规则", { 操作: key === "exclude" ? "排除" : "移除" });
-    else if (["disWeb", "disMini", "disAll"].includes(key))
-      note = await run("解散招募", {
-        类别: key === "disWeb" ? "网页桌游" : key === "disMini" ? "神秘小游戏" : "两类全部",
-      });
     else if (key === "save" && s.admin) {
       const results = [];
       for (const dest of s.targets) {
@@ -192,7 +187,7 @@ export function management(
       !s.admin &&
       (s.targets.length !== 1 ||
         s.targets[0] !== channel ||
-        !["owner", "games", "cool", "minutes", "dismiss"].includes(s.page))
+        !["owner", "games", "cool", "minutes"].includes(s.page))
     )
       return "无权管理其他区域。";
     // 读取频道名称和分页不占用对局写入队列。

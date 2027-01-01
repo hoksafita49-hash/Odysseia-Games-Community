@@ -41,6 +41,42 @@ const request = {
   areas,
 } satisfies AccessInput;
 
+it("区域关闭后已有招募仍可核对玩家资格，不能凭旧卡开新桌或绕过真实角色与访问限制", async () => {
+  const { authorize } = await fixture();
+  const closed = {
+    ...request,
+    areas: { ...areas, excludedIds: ["502"] },
+    existingRecruitment: true as const,
+  };
+  for (const op of [
+    "publicJoin",
+    "join",
+    "team",
+    "mine",
+    "teamLeave",
+    "teamDisband",
+    "enter",
+    "withdraw",
+  ]) {
+    expect(authorize({ ...closed, op })).toBe(true);
+    expect(authorize({ ...closed, op, roleIds: ["301"] })).toBe(false);
+    expect(authorize({ ...closed, op, proof: { ...proof, canView: false } })).toBe(false);
+    expect(authorize({ ...closed, op, guildId: "102" })).toBe(false);
+  }
+  for (const op of [
+    "create",
+    "invite",
+    "inviteMany",
+    "quick",
+    "recruit",
+    "publishRoom",
+    "publish",
+    "openWatch",
+    "stopPublic",
+  ])
+    expect(authorize({ ...closed, op })).toBe(false);
+});
+
 it("核心只读，空配置不能由请求补值", async () => {
   expect(Object.isFrozen(authorization)).toBe(true);
   expect(Object.isFrozen(authorization.playerRoleIds)).toBe(true);

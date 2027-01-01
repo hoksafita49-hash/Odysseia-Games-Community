@@ -243,7 +243,7 @@ export function renderDesk(
         row(toggle("table"), toggle("mystery"));
       }
       row(games, cool);
-      if (edit && !area.excluded) row(restore, b("dismiss", "解散招募"));
+      if (edit && !area.excluded) row(restore);
     } else {
       for (const g of ["table", "mystery"] as const) {
         const choice = s.draft[g] ?? (more ? "" : current(g));
@@ -352,13 +352,9 @@ export function renderDesk(
     title = "🧭 区域操作";
     description =
       where +
-      "\n排除同时限制两类游戏及下属帖子。移除会撤销本级区域授权或排除，保留单款设置。\n解散只影响未开始的招募。";
+      "\n排除同时限制两类游戏及下属帖子。移除会撤销本级区域授权或排除，保留单款设置。\n关闭后不再接受新招募。已有招募和对局照常继续。";
     row(b("exclude", "排除本区", 4), b("remove", "移除区域规则"));
-    row(b("dismiss", "解散招募"), back);
-  } else if (page === "dismiss") {
-    title = "📣 解散尚未开局的招募";
-    description = where + "\n进行中对局不受影响。";
-    row(b("disWeb", "桌游"), b("disMini", "小游戏"), b("disAll", "两类全部"), back);
+    row(back);
   } else if (page === "directory") {
     title = "🗂️ 区域管理";
     const filters = [

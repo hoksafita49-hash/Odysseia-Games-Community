@@ -177,22 +177,21 @@ function fixture(type = 11, controls = false) {
   }
   return { areas, command, manage, click, data, rest, request, stop };
 }
-it("原区域排除仅向私有房间端传递已核准的目标，未知位置不触发清理", async () => {
+it("管理组排除区域只影响新组局，不代替发起人取消招募", async () => {
   const f = fixture(11, true);
   try {
     await f.manage("排除", "36");
     expect(f.request).not.toHaveBeenCalled();
     const reply = await f.manage("排除", "31");
     expect(reply).not.toHaveProperty("closedArea");
-    expect(f.request.mock.calls.map(([v]) => [v.op, v.channelId])).toEqual([
-      ["releaseClosed", "31"],
-    ]);
+    expect(f.request).not.toHaveBeenCalled();
+    expect((await f.areas.read()).excludedIds).toContain("31");
   } finally {
     f.stop.abort();
   }
 });
 
-it("旧按钮仍核对上级禁用，原自助关闭按实际操作者和交互号重新检查关闭范围", async () => {
+it("旧按钮仍核对上级禁用，原自助关闭只修改区域配置，不撤销旧招募", async () => {
   const f = fixture(11, true);
   try {
     const button = await f.command("开放状态");
@@ -206,12 +205,8 @@ it("旧按钮仍核对上级禁用，原自助关闭按实际操作者和交互�
     await fixture().command("自助开启");
     expect(f.areas.allowed("30", "31")).toBe(true);
     await f.command("自助关闭");
-    expect(f.request.mock.calls[0]?.[0]).toMatchObject({
-      actorId: "51",
-      interactionId: "703",
-      channelId: "30",
-      op: "releaseClosed",
-    });
+    expect(f.areas.allowed("30", "31")).toBe(false);
+    expect(f.request).not.toHaveBeenCalled();
   } finally {
     f.stop.abort();
   }

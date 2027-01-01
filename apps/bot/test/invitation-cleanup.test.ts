@@ -93,6 +93,9 @@ async function fixture() {
     writes,
     queries,
     pending,
+    closeArea: () => {
+      ports.recruitAllowed = () => false;
+    },
     message,
     directory,
     async send() {
@@ -131,6 +134,26 @@ async function fixture() {
   };
 }
 
+it("区域关闭后，混合招募已发邀请仍按房间回执更新，拒绝新发", async () => {
+  const f = await fixture();
+  try {
+    await f.send();
+    f.closeArea();
+    f.pending.delete(first);
+    await f.change();
+    expect(f.writes).toEqual(["POST /channels/30/messages", "PATCH /channels/30/messages/40"]);
+    expect(f.message()).toMatchObject({ content: "<@53>" });
+    await f.restart();
+    expect(f.writes.some((row) => row.startsWith("DELETE"))).toBe(false);
+    f.pending.clear();
+    await f.change();
+    expect(f.writes.at(-1)).toBe("DELETE /channels/30/messages/40");
+    await expect(f.send()).rejects.toThrow();
+    expect(f.writes.filter((row) => row.startsWith("POST"))).toHaveLength(1);
+  } finally {
+    await f.close();
+  }
+});
 it("多人邀请按有效原引用收缩，仅剩一人仍能接受。无人待回应时删除原卡，不新发或改个人入口", async () => {
   const f = await fixture();
   try {

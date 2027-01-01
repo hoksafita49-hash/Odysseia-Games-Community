@@ -50,7 +50,15 @@ function setup(game: "x1" | "fh5" | "fh8" = "x1") {
   const writes: GameRequest[] = [];
   const reads: string[] = [];
   const unexpected: string[] = [];
-  const access = { guild: "20", role: "60", visible: true, dm: true, expired: false };
+  const access = {
+    guild: "20",
+    role: "60",
+    visible: true,
+    dm: true,
+    expired: false,
+    closed: false,
+  };
+  const confirmations: string[] = [];
   let reply: Message | undefined;
   const ports: BotPorts<FriendResult> = {
     ...createFriendCards(friendGames, origin),
@@ -59,6 +67,7 @@ function setup(game: "x1" | "fh5" | "fh8" = "x1") {
     panelDirectory: process.cwd(),
     origin,
     allowsGuild: (id) => id === "20",
+    recruitAllowed: () => !access.closed,
     authorize: (auth) =>
       auth.actorId === "52" &&
       auth.channelId === "30" &&
@@ -83,6 +92,10 @@ function setup(game: "x1" | "fh5" | "fh8" = "x1") {
     },
     game: {
       async request(req) {
+        if (req.op === "inviteState") {
+          confirmations.push(req.inviteId ?? "");
+          return { ...state, game, features: access.dm ? state.features : (["switch"] as const) };
+        }
         if (req.op === "panel") return access.dm ? state : { ...state, features: ["switch"] };
         writes.push(req);
         if (access.expired) return { ...state, status: "expired" };
@@ -150,8 +163,23 @@ function setup(game: "x1" | "fh5" | "fh8" = "x1") {
     expect(unexpected).toEqual([]);
     return reply ?? {};
   }
-  return { stop, checks, callbacks, writes, reads, access, click };
+  return { stop, checks, callbacks, writes, reads, access, click, confirmations };
 }
+
+it("原区域关闭后仍以已发私信的原引用核实换桌，不访问已关闭的新桌目录", async () => {
+  const h = setup("fh8");
+  try {
+    h.access.closed = true;
+    const dialog = await h.click(101, envelope(early, "51"), "接受邀请");
+    await h.click(102, dialog, "确认换桌");
+    expect(h.confirmations).toEqual([early, early]);
+    expect(h.writes).toMatchObject([
+      { op: "join", game: "fh8", inviteId: early, switchFrom: waiting, teamId: first },
+    ]);
+  } finally {
+    h.stop.abort();
+  }
+});
 
 it.each(["fh5", "fh8"] as const)(
   "%s 私信确认换桌同时绑定受邀引用、原席、目标与规格",

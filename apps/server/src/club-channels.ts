@@ -14,7 +14,11 @@ import { type WebLobbyContext, type WebLobbyPort, webLobby } from "./web-lobby.j
 
 export type VisibleArea = { source: EntryRegion; name: string; guild: string };
 export interface AreaPort extends WebLobbyPort {
-  visible(actorId: string, signal: AbortSignal): Promise<readonly VisibleArea[]>;
+  visible(
+    actorId: string,
+    signal: AbortSignal,
+    existing?: EntryRegion[],
+  ): Promise<readonly VisibleArea[]>;
 }
 
 type Grant = VisibleArea & { revision: string; until: number };
@@ -102,12 +106,15 @@ export function clubChannels(
     Date.now() < c.expiresAt &&
     c.valid();
   const authorized = (g: Grant) =>
-    Date.now() < g.until && entry.lobbyRevision(g.source) === g.revision;
+    Date.now() < g.until && entry.lobbyRevision(g.source, directory) === g.revision;
 
   async function load(account: string, p: Proof, provider: AreaPort) {
     // 请求可以跨同会话短断。回包时只认当前连接，撤销、接管、关服均能取消在途请求。
-    const guard = entry.startGuard();
-    const result = await provider.visible(p.discordId, p.stop.signal);
+    const guard = entry.startGuard(directory);
+    const existing = directory
+      .recruitmentAreas?.()
+      .filter((r) => !entry.availableGames(r, directory).length);
+    const result = await provider.visible(p.discordId, p.stop.signal, existing);
     const until = Math.min(p.expiresAt, Date.now() + 120_000);
     // 本地复核本身也可能跨短断。旧连接返回的成功或失败都不能代替新连接的复核。
     for (;;) {
@@ -124,7 +131,7 @@ export function clubChannels(
     const seen = new Set<string>();
     const next: Grant[] = [];
     for (const item of result) {
-      const revision = entry.lobbyRevision(item.source);
+      const revision = entry.lobbyRevision(item.source, directory);
       if (!revision || !guard(item.source) || seen.has(item.source.channelId)) continue;
       seen.add(item.source.channelId);
       next.push({ ...item, source: { ...item.source }, revision, until });
@@ -376,7 +383,27 @@ export function clubChannels(
         )
           return sent("WRONG_AREA");
         select(grant);
-        const result = await lobby.request(context(grant), data.input);
+        let released = false;
+        const receiptValid = () =>
+          valid() &&
+          chosen === grant &&
+          proofs.get(account)?.grants === grants &&
+          Date.now() < grant.until;
+        const result = await lobby.request(
+          {
+            ...context(grant),
+            confirmRelease() {
+              released = true;
+              return receiptValid();
+            },
+          },
+          data.input,
+        );
+        if (released && receiptValid() && !current(grant)) {
+          select(undefined);
+          socket.emit("web:changed");
+          return result;
+        }
         if (!current(grant) || chosen !== grant) return denied();
         if (changed && result.ok)
           await store.put(memory, grant.source.channelId, 30 * 86400).catch(() => false);

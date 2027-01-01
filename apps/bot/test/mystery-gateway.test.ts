@@ -247,7 +247,7 @@ it("四父指令原位升级后保留旧桌游面板与授权，小游戏仍关�
   expect([...f.messages.keys()]).toEqual(["90"]);
 });
 
-it("管理组父级关闭清理本帖招募但保留桌游，解除后经真实交互入口应战，关闭不打断已开局", async () => {
+it("管理组父级关闭只阻止新招募，原卡可正常应战，关闭不打断对局或桌游", async () => {
   const f = await fixture();
   const category = { 类别: "神秘小游戏" };
   const parent = { ...category, 区域: "31" };
@@ -258,14 +258,20 @@ it("管理组父级关闭清理本帖招募但保留桌游，解除后经真实�
   await f.slash("51", "游戏设置", "开启", category);
   await f.slash("52", "神秘小游戏", "死斗");
   expect(f.messages.size).toBe(2);
+  const recruitment = [...f.messages.keys()];
   await f.slash("53", "游戏管理", "关闭", parent);
-  expect([...f.messages.keys()]).toEqual(["90"]);
+  expect([...f.messages.keys()]).toEqual(recruitment);
   await f.slash("51", "游戏设置", "开启", category);
-  await f.slash("52", "神秘小游戏", "死斗");
-  expect(f.messages.size).toBe(1);
-  await f.slash("53", "游戏管理", "继承", parent);
-  await f.slash("52", "神秘小游戏", "死斗");
+  expect(await f.slash("52", "神秘小游戏", "死斗")).toMatchObject({
+    content: expect.stringContaining("未开放"),
+  });
+  expect(await f.click("51", "cancel")).toMatchObject({
+    content: expect.stringContaining("发起人"),
+  });
+  expect([...f.messages.keys()]).toEqual(recruitment);
   await f.click("51", "join");
+  expect(openStore(dir, "10", "20").state.rooms["30"]?.match?.players).toEqual(["52", "51"]);
+  await f.slash("53", "游戏管理", "继承", parent);
   await f.slash("51", "游戏设置", "关闭", category);
   expect(openStore(dir, "10", "20").state.rooms["30"]?.match?.done).toBe(false);
   await f.click("51", "rock");
@@ -351,6 +357,17 @@ it("只读成员能看状态与冷却，不能编辑", async () => {
   expect(u.show()).toContain("仅查看");
   expect(u.show()).not.toMatch(/toggle_|panels/);
   expect(await u.use("cool")).not.toContain("统一修改");
+});
+it("帖主设置没有代解散入口", async () => {
+  const owner = await settingsFixture();
+  expect(owner.show()).not.toMatch(/解散招募|dismiss/);
+});
+it("管理组区域操作没有代解散入口", async () => {
+  const admin = await settingsFixture("53", true);
+  expect(await admin.use("current")).not.toMatch(/解散招募|dismiss/);
+  const advanced = await admin.use("advanced");
+  expect(advanced).toContain("已有招募和对局照常继续");
+  expect(advanced).not.toMatch(/解散招募|dismiss|disWeb|disAll|disMini/);
 });
 it("管理员可查看绑定、刷新原消息", async () => {
   const f = await settingsFixture("53", true);

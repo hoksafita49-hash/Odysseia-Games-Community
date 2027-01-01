@@ -347,7 +347,7 @@ export function createCards(released: readonly Game[], origin?: string) {
       return card(
         "📖  第一次组局",
         [
-          "论坛帖内在「游戏」下选「开放状态」。帖主可选「自助开启」或「自助关闭」。",
+          "在帖子或子区用「游戏设置」查看开放状态。帖主或子区创建者可开启或关闭桌游。",
           "**❶  房主开桌**",
           products(active)
             .map(product)
