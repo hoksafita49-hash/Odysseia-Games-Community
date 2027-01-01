@@ -45,7 +45,7 @@ export function panelBinding(
       (temporary.parentId !== undefined && !isId(temporary.parentId)) ||
       (temporary.invitation &&
         (!isId(temporary.invitation.source) ||
-          !/^[1-9]\d{0,19}(?:-[0-3])?$/.test(temporary.invitation.nonce))))
+          !/^[1-9]\d{0,19}(?:-[0-6])?$/.test(temporary.invitation.nonce))))
   )
     throw Error("临时消息位置无效");
   const suffix = temporary

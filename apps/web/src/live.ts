@@ -8,6 +8,7 @@ import {
   type FreeRequest,
   type FreeRoom,
   invitationIntentKey,
+  isFenghuo,
   isParty,
   matchesRoom,
   type Offer,
@@ -72,6 +73,17 @@ function mergeOriginal(
   if (!current) return next;
   if (!sameSeat(current, next)) return null;
   if (next.version < current.version) return current;
+  // 同时选将或响应时，已锁定的私人选择不会推进公开版本。同窗旧菜单不能再开一次。
+  if (
+    current.phase === "playing" &&
+    next.phase === "playing" &&
+    current.stateVersion === next.stateVersion &&
+    isFenghuo(current.frame) &&
+    isFenghuo(next.frame) &&
+    current.frame.view.self?.actions.length === 0 &&
+    next.frame.view.self?.actions.length
+  )
+    return current;
   if (
     next.phase === "playing" &&
     (current.phase === "finished" ||
@@ -83,6 +95,7 @@ function mergeOriginal(
 
 const launchGames: readonly Offer["game"][] = ["d1", "x1", "m1", "m2"];
 const allGames: readonly Offer["game"][] = [...launchGames, "fuse", "fog"];
+const sevenGames: readonly Offer["game"][] = [...allGames, "fh5", "fh8"];
 
 function checkedOffers(raw: unknown, catalog: readonly Offer["game"][]): readonly Offer[] | null {
   if (!Array.isArray(raw) || raw.length !== catalog.length) return null;
@@ -140,7 +153,7 @@ function identityCountdown() {
 export function useRoom(
   recheck: () => void,
   originalOnly = false,
-  game?: Offer["game"] | "four" | "six",
+  game?: Offer["game"] | "four" | "six" | "seven",
 ) {
   const readIntent = hasInjectionContext() ? inject(invitationIntentKey, null) : null;
   const pageRestricted = originalOnly;
@@ -148,6 +161,7 @@ export function useRoom(
   const viaDiscord = ref(false);
   const early: { room: FreeRoom | null; at: number; blocked: boolean }[] = [];
   const free = shallowRef<FreeRoom | null>(null);
+  const restoredFrame = ref(false);
   const watching = shallowRef<WatchUpdate | null>(null);
   let lobbySync = false;
   function syncAfterLobby() {
@@ -159,6 +173,7 @@ export function useRoom(
     sendFree({ type: "sync" });
   }
   const lobby = clubLobby({
+    seven: game === "seven",
     room: () => free.value,
     watching: () => !!watching.value,
     sync: syncAfterLobby,
@@ -168,7 +183,7 @@ export function useRoom(
   function receiveWatch(value: unknown, fromLobby = lobby.enabled.value) {
     if (
       !value ||
-      game !== "six" ||
+      (game !== "six" && game !== "seven") ||
       (!viaDiscord.value && !fromLobby) ||
       scope.value !== "full" ||
       free.value ||
@@ -196,8 +211,8 @@ export function useRoom(
   }
   const epoch = ref(0);
   const offers = shallowRef<readonly Offer[]>([]);
-  const shared = game === "four" || game === "six";
-  const catalog = game === "six" ? allGames : launchGames;
+  const shared = game === "four" || game === "six" || game === "seven";
+  const catalog = game === "seven" ? sevenGames : game === "six" ? allGames : launchGames;
   const accepts = (id: Offer["game"]) => (shared ? catalog.includes(id) : game === id);
   const identity = identityCountdown();
   const confirmation = identityCountdown();
@@ -373,6 +388,19 @@ export function useRoom(
     at: number,
   ) {
     const { frame } = next;
+    if (isFenghuo(frame)) {
+      const { now, deadline } = frame.clock;
+      const end = at + Math.max(0, deadline - now);
+      const sameWindow =
+        prior?.phase === "playing" &&
+        sameSeat(prior, next) &&
+        isFenghuo(prior.frame) &&
+        prior.frame.clock.deadline === deadline;
+      windowEnd = sameWindow ? Math.min(windowEnd, end) : end;
+      if (windowEnd === end) return next;
+      const adjusted = deadline - Math.max(0, Math.floor(windowEnd - at));
+      return { ...next, frame: { ...frame, clock: { ...frame.clock, now: adjusted } } };
+    }
     if (isParty(frame)) {
       // 仅本席截止。选人、给牌和首次断线宽限都可独立于公开房间版本推进。
       const { now, deadline } = frame.clock;
@@ -497,6 +525,8 @@ export function useRoom(
       revision++;
       if (r) epoch.value = r.epoch;
       if (r) receiveWatch(null);
+      // 早到帧已经并入 pendingRoom，由同步回执统一标为恢复，避免回放旧动画。
+      restoredFrame.value = source === "sync" || reconnecting.value;
       free.value = r;
       offline.value = false;
       social.transition(previous, r);
@@ -576,14 +606,16 @@ export function useRoom(
         transports: ["websocket"],
         auth: {
           csrfToken: headers["X-CSRF-Token"],
-          ...(game === "six" ? { catalog: "six", publicView: 1, d1SeatActions: 1 } : {}),
+          ...(game === "six" || game === "seven"
+            ? { catalog: game, publicView: 1, d1SeatActions: 1 }
+            : {}),
           ...(invitationIntent ? { invitationIntent } : {}),
           ...(resume && unconfirmed ? { receipt: unconfirmed.id } : {}),
           ...(replace ? { takeover: true } : {}),
         },
       });
       socket = client;
-      if (game === "six") {
+      if (game === "six" || game === "seven") {
         client.on("room:watch", (update: unknown) => {
           if (closed || client !== socket || !viewConfirmed) return;
           receiveWatch(update);
@@ -939,7 +971,7 @@ export function useRoom(
           applyFree(reply.room, request.type === "sync" ? "sync" : "reply");
         if (!closed && request.type === "sync") {
           const wasWatching = !!watching.value;
-          const full = game === "six" && scope.value === "full";
+          const full = (game === "six" || game === "seven") && scope.value === "full";
           receiveWatch(reply.watch, full && reply.webLobby === true);
           social.bind(client, full && reply.roomSocial === true);
           lobby.bind(client, full && reply.webLobby === true);
@@ -1206,6 +1238,7 @@ export function useRoom(
     lobby,
     social,
     room: free,
+    restoredFrame,
     epoch,
     offers,
     sendFree,

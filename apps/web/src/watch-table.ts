@@ -1,3 +1,5 @@
+import type { FenghuoView } from "@odysseia/fenghuo-sanguo/protocol";
+import { type FenghuoGame, fenghuoVersion, validFenghuoResult } from "./fenghuo/frame.js";
 import type { FogDelivery } from "./fog-harbor/table.js";
 import type { FuseView } from "./fuse-view.js";
 import { type PartyFrame, validPartyFrame } from "./party/frame.js";
@@ -5,6 +7,10 @@ import type { TableAudience, TableFrame } from "./table-frame.js";
 import type { ChessView, DView, MahjongView } from "./table-views.js";
 
 type Clock = { now: number; deadline: number | null };
+type PublicBattle = Omit<FenghuoView, "gameId" | "baseVersion" | "self" | "result"> & {
+  self: null;
+  result: Omit<NonNullable<FenghuoView["result"]>, "gameId"> | null;
+};
 type Fog = FogDelivery["room"];
 type Mahjong = Required<
   Pick<
@@ -13,6 +19,8 @@ type Mahjong = Required<
   >
 > & { mine: null };
 type Views = {
+  fh5: PublicBattle;
+  fh8: PublicBattle;
   x1: Required<
     Pick<ChessView, "red" | "turn" | "check" | "clocks" | "seconds" | "board" | "line" | "ruling">
   > & {
@@ -59,6 +67,10 @@ export type WatchPacket = {
 }[keyof Views];
 
 type Display =
+  | {
+      kind: "fenghuo";
+      frame: { game: FenghuoGame; epoch: number; view: FenghuoView; clock: Clock };
+    }
   | { kind: "table"; frame: TableFrame; audience: TableAudience }
   | { kind: "party"; frame: PartyFrame; roomId: string; gameId: string };
 
@@ -89,7 +101,8 @@ function data(value: unknown, depth = 0): boolean {
         (!array || key === String(index)) &&
         !!item &&
         "value" in item &&
-        data(item.value, depth + 1)
+        // 濒死时体力可能低于 −1。其他数值仍走原有检查。
+        ((key === "hp" && Number.isSafeInteger(item.value)) || data(item.value, depth + 1))
       );
     })
   );
@@ -353,6 +366,120 @@ function mahjong(v: Views["m1"] | Views["m2"], standard: boolean, end: boolean) 
 }
 
 // 显示键只在组件内有效，不是房间定位符。雾港要求正序号，首个公开帧可从 0 开始。
+function publicFace(id: unknown) {
+  return typeof id === "string" && /^C(?:0[1-9]|[1-3]\d|4[0-3])$/.test(id);
+}
+
+function publicCards(cards: PublicBattle["table"]) {
+  return (
+    Array.isArray(cards) &&
+    cards.every(
+      (c) =>
+        exact(c, "id artId suit rank") &&
+        typeof c.id === "string" &&
+        /^F\d{3}$/.test(c.id) &&
+        publicFace(c.artId) &&
+        ["spade", "heart", "club", "diamond"].includes(c.suit) &&
+        count(c.rank, 13) &&
+        c.rank > 0,
+    )
+  );
+}
+
+function lines(values: string[]) {
+  return Array.isArray(values) && values.every((line) => typeof line === "string");
+}
+
+function publicBattle(v: PublicBattle, n: 5 | 8, end: boolean, clock: Clock) {
+  const drafting = v.stage === "lord" || v.stage === "choose";
+  if (
+    !exact(
+      v,
+      "ruleVersion seats scene lord round turn stage phase actor deadline prompt source target face remaining discardCount players table logs self result",
+    ) ||
+    v.self !== null ||
+    v.ruleVersion !== fenghuoVersion ||
+    v.seats !== n ||
+    typeof v.scene !== "string" ||
+    !/^S0[1-5]$/.test(v.scene) ||
+    !count(v.lord, n - 1) ||
+    !count(v.round) ||
+    ![v.actor, v.turn, v.source, v.target].every((s) => s === null || count(s, n - 1)) ||
+    !["lord", "choose", "play", "respond", "counter", "rescue", "discard", "skill", "end"].includes(
+      v.stage,
+    ) ||
+    end !== (v.stage === "end") ||
+    end !== (v.result !== null) ||
+    v.deadline !== clock.deadline ||
+    end !== (v.deadline === null) ||
+    (drafting || end
+      ? v.phase !== null || v.turn !== null
+      : v.turn === null ||
+        !v.phase ||
+        !["prepare", "judge", "draw", "play", "discard", "finish"].includes(v.phase)) ||
+    (v.stage === "lord" && v.actor !== v.lord) ||
+    ((v.stage === "choose" || v.stage === "counter" || end) && v.actor !== null) ||
+    typeof v.prompt !== "string" ||
+    !(v.face === null || publicFace(v.face)) ||
+    !count(v.remaining) ||
+    !count(v.discardCount) ||
+    !publicCards(v.table) ||
+    !lines(v.logs) ||
+    !Array.isArray(v.players) ||
+    v.players.length !== n
+  )
+    return false;
+
+  // 选将过程不能带出旁席选择。活人身份仅主公公开，距离不能带入某席的视角。
+  if (
+    !v.players.every(
+      (p, i) =>
+        exact(
+          p,
+          "seat hero hp maxHp count dead left offline chained flipped dying range distance role equipment judgments marks",
+        ) &&
+        p.seat === i &&
+        p.distance === null &&
+        [p.dead, p.left, p.offline, p.chained, p.flipped, p.dying].every(
+          (flag) => typeof flag === "boolean",
+        ) &&
+        (i === v.lord
+          ? p.role === "R01"
+          : end || p.dead
+            ? p.role !== null && ["R02", "R03", "R04"].includes(p.role)
+            : p.role === null) &&
+        (p.hero === null ||
+          (typeof p.hero === "string" && /^H(?:0[1-9]|[1-3]\d|4[0-8])$/.test(p.hero))) &&
+        (!(v.stage === "lord" || (drafting && i !== v.lord)) || p.hero === null) &&
+        Number.isSafeInteger(p.hp) &&
+        count(p.maxHp) &&
+        count(p.count) &&
+        count(p.range) &&
+        publicCards(p.equipment) &&
+        publicCards(p.judgments) &&
+        lines(p.marks),
+    )
+  )
+    return false;
+
+  const r = v.result;
+  return (
+    r === null ||
+    (!Object.hasOwn(r, "gameId") &&
+      validFenghuoResult({ ...r, gameId: "" }, n, "") &&
+      r.players.every((p, i) => {
+        const shown = v.players[i];
+        return (
+          !!shown &&
+          p.role === shown.role &&
+          p.hero === shown.hero &&
+          p.dead === shown.dead &&
+          p.left === shown.left
+        );
+      }))
+  );
+}
+
 function display(packet: WatchPacket, epoch: number, version: number): Display | null {
   const f = packet.frame;
   const end = packet.phase === "finished";
@@ -418,6 +545,17 @@ function display(packet: WatchPacket, epoch: number, version: number): Display |
   }
   const seconds =
     clock.deadline === null ? null : Math.max(0, Math.ceil((clock.deadline - clock.now) / 1000));
+  if (f.game === "fh5" || f.game === "fh8") {
+    const v = f.view;
+    if (!publicBattle(v, f.game === "fh5" ? 5 : 8, end, f.clock)) return null;
+    const view = {
+      ...v,
+      gameId: "",
+      baseVersion: null,
+      result: v.result ? { ...v.result, gameId: "" } : null,
+    };
+    return { kind: "fenghuo", frame: { game: f.game, epoch, clock: f.clock, view } };
+  }
   if (f.view.seconds !== seconds) return null;
   const audience = { epoch, game: f.game, gameId, seat: null };
   const common = { gameId, busy: true, version: clock.version };

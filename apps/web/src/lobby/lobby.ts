@@ -1,4 +1,4 @@
-import { type FreeGameId, freeGames } from "../free-rooms.js";
+import { allFreeGames, type FreeGameId, isIdentityGame } from "../free-rooms.js";
 
 export type LobbyGameId = Lowercase<FreeGameId>;
 type GameAction = "quick" | "friends" | "create" | "rules";
@@ -70,9 +70,17 @@ export interface LobbyState {
 
 export function catalog(view: LobbyView) {
   if (!view.regions.some((item) => item.id === view.region)) return [];
-  return freeGames.flatMap((cover) => {
+  return allFreeGames.flatMap((cover) => {
     const item = view.games.find((g) => g.game === cover.id.toLowerCase());
-    return item ? [{ ...item, ...cover }] : [];
+    return item
+      ? [
+          {
+            ...item,
+            ...cover,
+            name: isIdentityGame(cover.id) ? `${cover.name} · ${cover.seats}人` : cover.name,
+          },
+        ]
+      : [];
   });
 }
 

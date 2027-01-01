@@ -1,0 +1,15 @@
+{
+  "name": "@odysseia/fenghuo-sanguo",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "exports": {
+    ".": "./dist/index.js",
+    "./catalog": "./dist/catalog.js",
+    "./protocol": "./dist/protocol.js"
+  },
+  "dependencies": {
+    "@odysseia/game-sdk": "workspace:*"
+  },
+  "license": "AGPL-3.0-only"
+}

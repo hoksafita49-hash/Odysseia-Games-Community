@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
-import { createFriendCards, type FriendResult, friendGames } from "../src/cards.js";
+import { createFriendCards, type FriendResult, friendGames as publicGames } from "../src/cards.js";
 import { directInvite } from "../src/delivery.js";
 import { liveInteractions } from "../src/live-interactions.js";
 import type { BotPorts, GameRequest, Message } from "../src/live-types.js";
 import { games } from "../src/lobby.js";
 import { cardAction } from "../src/target-card.js";
 
+const friendGames = [...publicGames, "fh5", "fh8"] as const;
 const origin = "https://play.example.invalid";
 const cards = createFriendCards(friendGames, origin);
 const teamId = "11111111-2222-4333-8444-000000000000";
@@ -28,7 +29,7 @@ function action(view: ReturnType<typeof cards.render>, label: string) {
   return c.custom_id;
 }
 
-it("常驻卡与六款二级菜单只开放已装配的能力，先选人不会创建空房", () => {
+it("常驻卡与各款二级菜单只开放已装配的能力，先选人不会创建空房", () => {
   const homepage = cards.render({ op: "publish" }, state);
   expect(controls(homepage)).toHaveLength(6);
   expect(homepage.flags).toBeUndefined();
@@ -349,6 +350,8 @@ it("房主从本人面板选队员，待开局可移出，转让只给仍在队�
 });
 function harness(
   options: {
+    game?: "fuse" | "fh5" | "fh8";
+    missingRoute?: boolean;
     dm?: boolean;
     deny?: string;
     failDM?: boolean;
@@ -362,6 +365,8 @@ function harness(
   const responses = new Map<number, Message>();
   const callbacks: unknown[] = [];
   const authorization: string[] = [];
+  const routeGame = options.game ?? "fuse";
+  const capacity = games[routeGame][2];
   const exposed: FriendResult = {
     ...state,
     ...(options.dm ? { features: [...state.features, "dm"] } : {}),
@@ -386,8 +391,9 @@ function harness(
       async request(req) {
         requests.push(req);
         if (options.response) return options.response(req);
-        if (req.op === "panel") return exposed;
-        if (req.op === "friends") return { ...exposed, game: "fuse", remaining: 4 };
+        if (req.op === "panel")
+          return options.missingRoute ? { ...exposed, games: ["fh8"] } : exposed;
+        if (req.op === "friends") return { ...exposed, game: routeGame, remaining: capacity - 1 };
         if (req.op !== "inviteMany" || !req.targetIds) throw Error("未预期的写操作");
         const invitations = req.targetIds.map((targetId, i) => ({
           targetId,
@@ -396,10 +402,10 @@ function harness(
         }));
         return {
           ...exposed,
-          game: "fuse",
+          game: routeGame,
           teamId,
           members: 1,
-          capacity: 5,
+          capacity,
           link: `${origin}/invite#locator=only-host`,
           invitations,
           team: {
@@ -420,7 +426,7 @@ function harness(
           kind: "send",
           targetId: String(51 + Number(req.inviteRef.at(0))),
           expiresAt: until,
-          summary: "炸弹猫 · 免费私人房 · 1/5 人",
+          summary: `${games[routeGame][0]} · 免费私人房 · 1/${capacity} 人`,
         };
       },
     },
@@ -447,7 +453,11 @@ function harness(
       posts.push({ path, body });
       if (path === "/users/@me/channels") {
         if (options.failDM) throw Error("不接收私信");
-        return { id: "41", type: 1, recipients: [{ id: "52" }] };
+        return {
+          id: "41",
+          type: 1,
+          recipients: [{ id: (body as { recipient_id: string }).recipient_id }],
+        };
       }
       return { id: "50", channel_id: path.split("/")[2], author: { id: "10" } };
     },
@@ -485,17 +495,17 @@ function harness(
       },
       data: {
         custom_id: control,
-        component_type: ids ? (/^og:p:(member|cancel):/.test(control) ? 3 : 5) : 2,
+        component_type: ids ? (/^og:(?:1:game$|p:(member|cancel):)/.test(control) ? 3 : 5) : 2,
         ...(ids ? { values: ids, resolved } : {}),
       },
     });
     return responses.get(stamp);
   }
   async function choose(ids: string[]) {
-    const game = cards.render({ op: "game", game: "fuse" }, exposed, "51");
+    const game = cards.render({ op: "game", game: routeGame }, exposed, "51");
     const picker = await press(101, game, action(game, "和好友玩"));
     if (!picker) throw Error("选择器未打开");
-    const selection = await press(102, picker, "og:p:pick:fuse:", ids);
+    const selection = await press(102, picker, `og:p:pick:${routeGame}:`, ids);
     if (!selection) throw Error("选择未确认");
     expect(requests.map((r) => r.op)).toEqual(["friends", "friends"]);
     expect(requests.every((r) => !r.targetIds && !r.delivery && !r.view)).toBe(true);
@@ -611,46 +621,110 @@ it("转让前复核接任者，离线成员可移出，旧取消菜单只发原�
     denied.stop();
   }
 });
-it("四人多选一次确认只发送一张频道邀请卡。逐人授权，不转移受邀资格，不发个人入口", async () => {
-  const h = harness();
+it.each(["fh5", "fh8"] as const)("%s 先选游戏再选规格，无规格时不建房或邀请", async (game) => {
+  const h = harness({
+    game,
+    response: (req) => ({ ...state, ...(req.game ? { game: req.game } : {}) }),
+  });
   try {
-    const ids = ["52", "53", "54", "55"];
-    const choice = await h.choose(ids);
-    expect(JSON.stringify(choice)).not.toContain("确认并发私信");
-    const confirm = "og:p:channel:fuse:";
-    const team = await h.press(103, choice, confirm);
-    await h.press(103, choice, confirm);
-    expect(JSON.stringify(team)).toContain("only-host");
-    expect(h.requests.at(-1)).toMatchObject({
-      op: "inviteMany",
-      targetIds: ids,
-      game: "fuse",
-      channelId: "30",
-      parentId: "29",
-      actorId: "51",
-    });
-    expect(h.requests.at(-1)).not.toHaveProperty("delivery");
-    expect(ids.every((id) => h.authorization.includes(id))).toBe(true);
-    expect(h.posts).toHaveLength(1);
-    const published = h.posts[0]?.body as ReturnType<
-      typeof import("../src/target-card.js").batchCard
-    >;
-    expect(published.allowed_mentions).toEqual({ parse: [], users: ids });
-    expect(JSON.stringify(published)).not.toMatch(/only-host|locator|teamId/);
-    const content = { ...published, id: "40", author: { id: "10" }, channel_id: "30" };
-    for (const button of published.components[0]?.components ?? []) {
-      expect(button.custom_id.length).toBeLessThanOrEqual(100);
-      const input = { component_type: 2 as const, custom_id: button.custom_id };
-      for (const [index, id] of ids.entries()) {
-        expect(cardAction(input, content, "10", "30", id)).toMatchObject({
-          inviteRef: String(index + 1).repeat(22),
-        });
-      }
-      expect(cardAction(input, content, "10", "30", "59")).toBeNull();
-      expect(cardAction(input, content, "10", "31", "52")).toBeNull();
-    }
+    const root = cards.render({ op: "panel" }, state);
+    const choice = await h.press(151, root, "og:1:game", ["fh"]);
+    expect(choice).toBeDefined();
+    expect(h.requests.map((r) => [r.op, r.game])).toEqual([["game", undefined]]);
+    if (!choice) throw Error();
+    const view = await h.press(152, choice, `og:p:game:${game}`);
+    expect(h.requests.map((r) => [r.op, r.game])).toEqual([
+      ["game", undefined],
+      ["game", game],
+    ]);
+    expect(JSON.stringify(view)).toContain("和好友玩");
+    expect(h.posts).toHaveLength(0);
   } finally {
     h.stop();
+  }
+});
+it.each(["fuse", "fh5", "fh8"] as const)(
+  "%s 满额多选一次确认只发送一张频道邀请卡。逐人授权，不转移受邀资格，不发个人入口",
+  async (game) => {
+    const h = harness({ game });
+    try {
+      const ids = Array.from({ length: games[game][2] - 1 }, (_, i) => String(52 + i));
+      const choice = await h.choose(ids);
+      expect(JSON.stringify(choice)).not.toContain("确认并发私信");
+      const confirm = `og:p:channel:${game}:`;
+      const team = await h.press(103, choice, confirm);
+      await h.press(103, choice, confirm);
+      expect(JSON.stringify(team)).toContain("only-host");
+      expect(h.requests.at(-1)).toMatchObject({
+        op: "inviteMany",
+        targetIds: ids,
+        game,
+        channelId: "30",
+        parentId: "29",
+        actorId: "51",
+      });
+      expect(h.requests.at(-1)).not.toHaveProperty("delivery");
+      expect(ids.every((id) => h.authorization.includes(id))).toBe(true);
+      expect(h.posts).toHaveLength(1);
+      const published = h.posts[0]?.body as ReturnType<
+        typeof import("../src/target-card.js").batchCard
+      >;
+      expect(published.allowed_mentions).toEqual({ parse: [], users: ids });
+      expect(JSON.stringify(published)).not.toMatch(/only-host|locator|teamId/);
+      const content = { ...published, id: "40", author: { id: "10" }, channel_id: "30" };
+      for (const button of published.components[0]?.components ?? []) {
+        expect(button.custom_id.length).toBeLessThanOrEqual(100);
+        const input = { component_type: 2 as const, custom_id: button.custom_id };
+        for (const [index, id] of ids.entries()) {
+          expect(cardAction(input, content, "10", "30", id)).toMatchObject({
+            inviteRef: String(index + 1).repeat(22),
+          });
+        }
+        expect(cardAction(input, content, "10", "30", "59")).toBeNull();
+        expect(cardAction(input, content, "10", "31", "52")).toBeNull();
+      }
+    } finally {
+      h.stop();
+    }
+  },
+);
+
+it("七人私信只发本人，目录退回单规格或末位失去权限时零投递", async () => {
+  const ids = Array.from({ length: 7 }, (_, i) => String(52 + i));
+  for (const scenario of ["normal", "directory", "denied"]) {
+    const h = harness({
+      game: "fh8",
+      dm: true,
+      missingRoute: scenario === "directory",
+      ...(scenario === "denied" ? { deny: "58" } : {}),
+    });
+    try {
+      const menu = await h.choose(ids);
+      await h.press(103, menu, "og:p:dm:fh8:");
+      expect(h.requests.filter((r) => r.op === "inviteMany")).toHaveLength(
+        scenario === "normal" ? 1 : 0,
+      );
+      if (scenario !== "normal") {
+        expect(h.posts).toHaveLength(0);
+        continue;
+      }
+      const sent = h.posts.filter((p) => p.path === "/channels/41/messages");
+      expect(sent).toHaveLength(7);
+      expect(
+        h.posts.every(
+          (p) => p.path === "/channels/41/messages" || p.path === "/users/@me/channels",
+        ),
+      ).toBe(true);
+      for (const [index, id] of ids.entries()) {
+        expect(sent[index]?.body).toMatchObject({
+          content: `<@${id}>`,
+          nonce: `103-${index}`,
+          allowed_mentions: { parse: [] },
+        });
+      }
+    } finally {
+      h.stop();
+    }
   }
 });
 

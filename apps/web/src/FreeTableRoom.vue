@@ -1,13 +1,19 @@
 <script setup lang="ts">
+import type { FenghuoAction } from "@odysseia/fenghuo-sanguo/protocol";
 import { GameBrand, GameButton, GameDialog, GameIcon } from "@odysseia/ui";
 import { computed, defineAsyncComponent, inject, onBeforeUnmount, ref, useId, watch } from "vue";
 import type { LobbyClient } from "./club-lobby.js";
+import { useFenghuoSeconds } from "./fenghuo/room-clock.js";
 import {
   audience,
   changeFree,
   changeGames,
+  type FreeIntent,
   type FreeRequest,
   type FreeRoom,
+  fenghuoOutcomeKey,
+  fenghuoTableKey,
+  isFenghuo,
   isParty,
   minimumPlayers,
   type Offer,
@@ -16,9 +22,8 @@ import {
   playFree,
   tables,
 } from "./free-room.js";
-import GameTable, { type TableIntent } from "./GameTable.js";
+import GameTable from "./GameTable.js";
 import Portrait from "./Portrait.vue";
-import type { PartyIntent } from "./party/frame.js";
 import { invitationUrl } from "./play.js";
 import { type TableFrame, underReview } from "./table-frame.js";
 
@@ -32,6 +37,7 @@ const props = defineProps<{
   offers?: readonly Offer[];
   viaDiscord?: boolean;
   lobby?: LobbyClient | undefined;
+  restoredFrame?: boolean;
   livePaint?: boolean;
   myAvatar?: string | null;
 }>();
@@ -39,12 +45,22 @@ const PartyTable = inject(partyTableKey, null);
 const PartyOutcome = inject(partyOutcomeKey, null);
 const ClubTeam = defineAsyncComponent(() => import("./ClubTeam.vue"));
 const web = computed(() => !props.originalOnly && props.lobby?.enabled.value);
+const FenghuoTable = inject(fenghuoTableKey, null);
+const FenghuoOutcome = inject(fenghuoOutcomeKey, null);
+const identity = computed(() => {
+  const r = props.room;
+  return r.phase === "playing" && isFenghuo(r.frame) ? r.frame : null;
+});
+const identitySeconds = identity.value
+  ? useFenghuoSeconds(() => identity.value?.clock ?? null)
+  : ref(null);
+const dead = computed(() => identity.value?.view.players[props.room.self]?.dead === true);
 // 本机的 Discord 头像仅补给本人的席位，其他席只能用服务器已公开的展示字段。
 const presented = computed<TableFrame | null>(() => {
   const r = props.room;
   if (r.phase !== "playing") return null;
   const f = r.frame;
-  if (isParty(f)) return null;
+  if (isParty(f) || isFenghuo(f)) return null;
   const url = props.myAvatar;
   if (
     f.game === "x1" ||
@@ -93,6 +109,8 @@ const rule = computed(() => {
   const room = props.room;
   const round = room.phase === "finished" ? "下局" : "本局";
   const fixed = room.socialEnabled ? "表情和快捷语已开启" : "表情和快捷语已关闭";
+  if (room.game === "fh5" || room.game === "fh8")
+    return `${round}${fixed}。发牌后存活玩家可全桌聊天，救援期间暂停，整局结束后全员恢复。`;
   return `${round}${fixed}。${room.game === "x1" ? "" : "局内不能发送自由文字。"}`;
 });
 const inviteAfterReturn = computed(() => {
@@ -195,11 +213,16 @@ async function copyInvite() {
   copyStatus.value = status;
   copying.value = undefined;
 }
-function act(intent: TableIntent | PartyIntent, reject: () => void) {
+function act(intent: FreeIntent, reject: () => void) {
   if (props.pending || leaving.value) return reject();
   const request = playFree(props.room, props.epoch, intent);
   if (request) emit("request", props.room, request, reject);
   else reject();
+}
+function submitFenghuo(action: FenghuoAction, reject: () => void) {
+  const f = identity.value;
+  if (!f || !identitySeconds.value || f.view.self?.seat !== props.room.self) return reject();
+  act({ game: f.game, gameId: f.view.gameId, expectedVersion: f.clock.version, action }, reject);
 }
 function send(type: "leave" | "ready" | "again") {
   const r = props.room;
@@ -224,8 +247,8 @@ function send(type: "leave" | "ready" | "again") {
 }
 </script>
 <template>
-  <div class="club" :class="{ playing: room.phase === 'playing' }">
-    <header class="club-bar" :class="{ 'chess-bar': room.game === 'x1' }">
+  <div class="club" :class="{ playing: room.phase === 'playing', 'identity-room': !!identity && !!FenghuoTable }">
+    <header v-if="!identity || !FenghuoTable" class="club-bar" :class="{ 'chess-bar': room.game === 'x1' }">
       <GameBrand />
       <span v-if="chessAway" role="status">对手离线 · 棋钟继续</span>
       <span v-else>{{ title.name }} · {{web?'免费房间':'免费私房'}}</span>
@@ -243,7 +266,8 @@ function send(type: "leave" | "ready" | "again") {
         <span v-if="reserved"> · {{ reserved }} 人待入座</span>
       </p>
       <p v-if="!originalOnly && room.game === 'fuse'">2–5 人都能开局。请等好友到齐再准备，全员准备后立即发牌。</p>
-      <ol class="chairs">
+      <p v-if="room.game === 'fh5' || room.game === 'fh8'">全员到齐并准备后开局。请横屏游玩，长按武将或卡牌可查看详情。</p>
+      <ol class="chairs" :class="{ 'eight-seats': room.game === 'fh8' }">
         <li v-for="(player, i) in seats" :key="i">
           <template v-if="player">
             <Portrait :player="player" />
@@ -282,6 +306,16 @@ function send(type: "leave" | "ready" | "again") {
       </div>
       <ClubTeam v-if="web && lobby" :client="lobby" :room="room" :pending="pending || leaving"/>
     </main>
+    <template v-else-if="room.phase === 'playing' && identity">
+      <FenghuoTable v-if="FenghuoTable" :view="identity.view" :viewer-seat="room.self"
+        :names="identity.seats.map(p => p.name)" :seconds="identitySeconds" :recovered="!!restoredFrame"
+        :busy="pending || leaving || !me?.online || !!identity.seats[room.self]?.offline" @act="submitFenghuo">
+        <template #back>
+          <button class="identity-leave" type="button" :disabled="pending" @click="leaving = true">离开</button>
+        </template>
+      </FenghuoTable>
+      <p v-else role="alert">此入口尚未开放该牌桌。</p>
+    </template>
     <template v-else-if="room.phase === 'playing' && isParty(room.frame)">
       <PartyTable v-if="PartyTable" :room-id="room.roomId" :game-id="room.gameId"
         :frame="room.frame" :self="room.self" :blocked="pending || leaving"
@@ -292,10 +326,12 @@ function send(type: "leave" | "ready" | "again") {
       :frame="presented" :blocked="review || pending || leaving" @submit="act" @select="emit('select')" />
     <main v-else class="waiting outcome">
       <h1>对局结束</h1>
+      <FenghuoOutcome v-if="FenghuoOutcome && room.fenghuoResult"
+        :result="room.fenghuoResult" :viewer-seat="room.self" :names="seats.map(p => p?.displayName ?? '')" />
       <PartyOutcome v-if="PartyOutcome && room.partyResult && (room.game === 'fog' || room.game === 'fuse')"
         :game="room.game" :self="room.self" :winner="room.partyResult.winner" :paint="room.partyResult.paint" :reveal="room.partyResult.reveal"
         :animate="!!livePaint" :winner-name="room.partyResult.winner === null ? '' : seats[room.partyResult.winner]?.displayName ?? ''" />
-      <p>{{ room.summary }}</p>
+      <p v-if="!FenghuoOutcome || !room.fenghuoResult">{{ room.summary }}</p>
       <template v-if="!originalOnly">
         <section v-if="proposal" :key="room.readyEpoch" class="proposal" aria-label="换游戏提议">
           <h2>房主提议换到「{{ proposal.name }}」</h2>
@@ -348,7 +384,8 @@ function send(type: "leave" | "ready" | "again") {
       </ul>
     </GameDialog>
     <GameDialog v-if="leaving && !review" title="离开房间" @close="leaving = false">
-      <p>{{ room.phase === 'playing' ? '对局中离开可能影响本局结果。确认离开？' : '离开后将让出座位。' }}</p>
+      <p v-if="dead">你已阵亡。离桌后不能再回到本局，本局结束后自动结算。确认离开？</p>
+      <p v-else>{{ room.phase === 'playing' ? '对局中离开可能影响本局结果。确认离开？' : '离开后将让出座位。' }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <GameButton :busy="pending" :disabled="!me?.online" @click="send('leave')">确认离开</GameButton>
     </GameDialog>
@@ -358,6 +395,19 @@ function send(type: "leave" | "ready" | "again") {
 .club.playing {
   height: 100vh;
 }
+.club.playing.identity-room {
+  padding: 0;
+  background: #071e25;
+  overflow: hidden;
+}
+.identity-room > .notice {
+  margin: 0;
+  padding: 4px max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+}
+.identity-leave {
+  min-width: 44px;
+  padding: 0 4px;
+}
 @supports (height: 100dvh) {
   .club.playing {
     height: 100dvh;
@@ -365,6 +415,14 @@ function send(type: "leave" | "ready" | "again") {
 }
 .chairs {
   grid-template-columns: repeat(auto-fit, minmax(min(8rem, 45%), 1fr));
+}
+.chairs.eight-seats {
+  row-gap: 16px;
+}
+@media (min-width: 640px) {
+  .chairs.eight-seats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .proposal {
   margin-top: 18px;

@@ -3,7 +3,7 @@ import { palette } from "./appearance.js";
 import { isId } from "./config.js";
 import { MessageNotFound, type Rest, record } from "./discord-rest.js";
 import type { BotPorts, ComponentData, Entry, GameCode, Intent } from "./live-types.js";
-import { gameMarks, games } from "./lobby.js";
+import { gameMarks, games, matchesGame } from "./lobby.js";
 import { panelBinding } from "./panel-binding.js";
 import { isTeamId } from "./team-panels.js";
 
@@ -20,9 +20,10 @@ type Offer = Place & {
   task?: Promise<void>;
 };
 
-function summary(result: unknown, enabled: readonly GameCode[], teamId: string) {
+export function recruitmentCard(result: unknown, enabled: readonly GameCode[], teamId: string) {
   if (
     !record(result) ||
+    !matchesGame(result) ||
     result.status !== "ok" ||
     result.teamId !== teamId ||
     result.siteClosed ||
@@ -215,7 +216,7 @@ export function recruitment<Result>(
         ["no_room", "wrong_area", "forbidden", "expired"].includes(String(result.status)))
     )
       return drop(offer);
-    const next = summary(result, ports.enabledGames, teamId);
+    const next = recruitmentCard(result, ports.enabledGames, teamId);
     if (!next) {
       if (offer.expires && offer.expires <= Date.now()) return drop(offer);
       throw Error("暂时无法确认招募状态");

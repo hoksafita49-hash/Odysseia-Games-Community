@@ -1,0 +1,250 @@
+// 内存入口与实际房间目录联测。仅使用合成账号，不请求 Discord 或外部存储。
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { registerHooks } from "node:module";
+import { test } from "node:test";
+import * as d1 from "@odysseia/doudizhu";
+import * as mj from "@odysseia/mahjong";
+import * as x1 from "@odysseia/xiangqi";
+import { assembleFour, assembleSeven, assembleSix } from "../four/assembly.mjs";
+import { entryMemory } from "./entry-memory.ts";
+
+// 直接读同版入口源码，仅在加载入口时解析它的 TypeScript 相对导入。
+async function loadEntry() {
+  const file = new URL("../src/friend-entry.ts", import.meta.url);
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (context.parentURL === file.href && specifier === "./provider.js")
+        return next("./provider.ts", context);
+      return next(specifier, context);
+    },
+  });
+  try {
+    return await import(file.href);
+  } finally {
+    hook.deregister();
+  }
+}
+const { friendEntry } = await loadEntry();
+
+const plans = {
+  d1: [d1.doudizhuEngine, 3, "D1-R0.3", { mode: "free", clock: "standard" }],
+  x1: [x1.xiangqi, 2, "X1", { clock: "standard" }],
+  m1: [mj.standardEngine, 4, "M1-R0.3", { mode: "free", timing: "standard" }],
+  m2: [mj.sichuanEngine, 4, "M2-R0.3", { mode: "free", timing: "standard" }],
+};
+const options = {
+  installed: { d1, x1, m1: mj, m2: mj },
+  loadFreeEngine: (game) => plans[game][0],
+  freePlan(game) {
+    const [, count, ruleVersion, options] = plans[game];
+    return { game, count, ruleVersion, input: (gameId) => ({ gameId, ruleVersion, ...options }) };
+  },
+};
+const seven = await assembleSeven(options);
+const area = { guildId: "101", channelId: "102", parentId: "103" };
+const actors = Array.from({ length: 10 }, (_, i) => String(200 + i));
+const clock = () => 1000;
+const digest = (reply) =>
+  createHash("sha256").update(new URL(reply.link).hash.slice("#locator=".length)).digest("hex");
+
+async function fixture({ factory } = seven) {
+  const players = actors.map((_, i) => ({ id: randomUUID(), displayName: `合成席${i}` }));
+  const store = entryMemory(clock, async (actor) => players[actors.indexOf(actor)]?.id ?? null);
+  const entryFor = (catalog) =>
+    friendEntry({
+      store,
+      catalog,
+      origin: "https://test.invalid",
+      guildId: area.guildId,
+      now: clock,
+      allowed: (channel) => channel === area.channelId,
+    });
+  const entry = entryFor("seven");
+  const events = [];
+  const receipts = new Map();
+  function save({ event, receipts: writes }) {
+    events.push(event);
+    for (const r of writes) receipts.set(r.owner + r.actionId, r.digest);
+  }
+  const rooms = factory(
+    {
+      load: async () => [],
+      receipt: async (owner, actionId) => receipts.get(owner + actionId) ?? null,
+      save,
+      move(a, b) {
+        save(a);
+        save(b);
+        return true;
+      },
+    },
+    clock,
+    () => true,
+    true,
+  );
+  await rooms.start();
+  const directory = rooms.directory(() => 0, true);
+  let serial = 0;
+  function call(op, i, fields, gateway = entry, index = directory) {
+    return gateway.request(
+      { ...area, op, actorId: actors[i], interactionId: String(++serial), ...fields },
+      index,
+    );
+  }
+  const view = (i) => rooms.view(players[i].id);
+  async function claim(i, reply) {
+    assert.equal(reply.status, "ok");
+    const key = digest(reply);
+    assert.equal(await entryFor("six").take(key, actors[i]), null);
+    assert.equal(await entry.take(key, actors[9]), null);
+    // 同一七款服务上旧网页尝试打开，不得提前消费新网页的入口。
+    const legacy = (game) => game !== "fh5" && game !== "fh8";
+    assert((await entry.take(key, actors[i], false, legacy)) === null);
+    const tickets = await Promise.all([entry.take(key, actors[i]), entry.take(key, actors[i])]);
+    const valid = tickets.filter(Boolean);
+    assert.equal(valid.length, 1);
+    const [ticket] = valid;
+    assert.equal(ticket.game, reply.game);
+    assert(await directory.claim(players[i], ticket, () => entry.valid(ticket, actors[i])));
+  }
+  async function ready(i) {
+    const { roomId, gameId, readyEpoch } = view(i);
+    const result = await rooms.command(
+      players[i],
+      {
+        type: "ready",
+        ready: true,
+        roomId,
+        gameId,
+        readyEpoch,
+        actionId: randomUUID(),
+      },
+      Object.assign(() => true, { mayStart: entry.startGuard() }),
+    );
+    assert(result.ok, result.code);
+  }
+  return { call, entry, entryFor, directory, view, events, claim, ready };
+}
+
+test("开通由服务端目录决定，旧目录、请求自报和残缺装配均不放行", async () => {
+  for (const [catalog, assemble, old] of [
+    ["four", assembleFour, "x1"],
+    ["six", assembleSix, "fog"],
+  ]) {
+    const t = await fixture(await assemble(options));
+    for (const game of ["fh5", "fh8"]) {
+      assert.equal(
+        (await t.call("create", 0, { game, catalog: "seven" }, t.entryFor(catalog))).status,
+        "forbidden",
+      );
+    }
+    assert.equal(t.events.length, 0);
+    assert.equal((await t.call("create", 0, { game: old }, t.entryFor(catalog))).status, "ok");
+  }
+  const t = await fixture();
+  for (const catalog of [undefined, "four", "six"]) {
+    const entry = t.entryFor(catalog);
+    assert.equal(
+      (await t.call("create", 0, { game: "fh5", catalog: "seven" }, entry)).status,
+      "forbidden",
+    );
+    assert.equal((await t.call("panel", 0, {}, entry)).status, "forbidden");
+  }
+  for (const index of [
+    { ...t.directory, games: t.directory.games.filter((g) => g !== "fh8") },
+    { ...t.directory, capacity: () => 5 },
+  ])
+    assert.equal((await t.call("create", 0, { game: "fh5" }, t.entry, index)).status, "forbidden");
+  assert.equal(t.events.length, 0);
+});
+
+for (const [game, other, size] of [
+  ["fh5", "fh8", 5],
+  ["fh8", "fh5", 8],
+]) {
+  test(`${game} 定向留位、退邀后公开抢末席、个人链接入席和满桌准备`, async () => {
+    const t = await fixture();
+    const menu = await t.call("friends", 0, { game });
+    assert.equal(menu.status, "ok");
+    assert.equal(menu.remaining, size - 1);
+    const invite = (targetIds) => t.call("inviteMany", 0, { game, targetIds });
+    assert.equal((await invite(actors.slice(1, size + 1))).status, "forbidden");
+    assert.equal((await invite([actors[1], actors[1]])).status, "forbidden");
+    assert.equal((await t.call("create", 0, { game, channelId: "104" })).status, "forbidden");
+    assert.equal(t.events.length, 0);
+    if (size === 5) assert.equal((await t.call("create", 0, { game })).status, "ok");
+    const team = await invite(actors.slice(1, size));
+    assert.equal(team.status, "ok");
+    assert.equal(team.game, game);
+    assert.deepEqual(team.games, t.directory.games);
+    assert.equal(team.capacity, size);
+    assert.equal(team.members, 1);
+    assert.equal(team.remaining, 0);
+    assert.equal(team.team.pending.length, size - 1);
+    assert.equal((await t.call("invite", 0, { targetId: actors[1] })).status, "cooldown");
+    const { teamId, invitations } = team;
+    const card = { game, teamId, inviteId: invitations[0].inviteId };
+    const outbound = await t.call("sendInvite", 0, card);
+    assert.equal(outbound.status, "ok");
+    assert.equal(outbound.game, game);
+    assert.deepEqual(outbound.games, t.directory.games);
+    assert.equal((await t.call("join", 2, card)).status, "forbidden");
+    assert.equal((await t.call("join", 1, { ...card, parentId: "104" })).status, "forbidden");
+    assert.equal((await t.call("join", 1, { ...card, game: other })).status, "expired");
+    assert.equal((await t.call("join", 1, {}, t.entryFor("six"))).status, "forbidden");
+    assert.equal((await t.call("decline", 1, card)).status, "ok");
+    assert.equal((await t.call("join", 1, card)).status, "expired");
+    const publicRoom = await t.call("publishRoom", 0, { teamId });
+    assert.equal(publicRoom.publicSlots, 1);
+    assert.equal((await t.call("browse", 1, { game: other })).rooms.length, 0);
+    assert.equal((await t.call("publicJoin", 1, { teamId, game: other })).status, "no_room");
+    const rivals = [1, size];
+    const replies = await Promise.all(rivals.map((i) => t.call("publicJoin", i, { teamId, game })));
+    assert.equal(replies.filter((r) => r.status === "ok").length, 1);
+    const winner = replies.findIndex((r) => r.status === "ok");
+    const members = [0, rivals[winner]];
+    await t.claim(0, team);
+    await t.claim(rivals[winner], replies[winner]);
+    for (let i = 2; i < size; i++) {
+      const accepted = await t.call("join", i, {
+        game,
+        teamId,
+        inviteId: invitations[i - 1].inviteId,
+      });
+      assert.equal(accepted.team.pending.length, 0);
+      assert.equal(t.view(i), null);
+      await t.claim(i, accepted);
+      members.push(i);
+    }
+    assert.equal((await t.call("friends", 0, { game })).status, "full");
+    assert.equal(t.view(0).members.length, size);
+    assert(t.view(0).members.every((m) => m.online && !m.ready));
+    for (const i of members) {
+      assert.equal(t.view(0).gameId, null);
+      await t.ready(i);
+    }
+    const started = t.view(0);
+    assert(started.gameId && started.frame.game === game);
+    assert(members.every((i) => t.view(i).gameId === started.gameId));
+    assert.equal(t.events.filter((e) => e.gameId).length, 1);
+  });
+}
+
+test("跨桌型接受邀请须确认原桌，旧确认不移席", async () => {
+  const t = await fixture();
+  const old = await t.call("create", 1, { game: "fh5" });
+  const dest = await t.call("inviteMany", 0, { game: "fh8", targetIds: [actors[1]] });
+  assert.equal(old.status, "ok");
+  assert.equal(dest.status, "ok");
+  const card = { game: "fh8", teamId: dest.teamId, inviteId: dest.invitations[0].inviteId };
+  const asked = await t.call("join", 1, card);
+  assert.equal(asked.status, "confirm_switch");
+  assert.equal(asked.switchFrom, old.teamId);
+  assert.equal((await t.call("join", 1, { ...card, switchFrom: dest.teamId })).status, "expired");
+  assert.equal((await t.call("mine", 1)).teamId, old.teamId);
+  const next = await t.call("join", 1, { ...card, switchFrom: old.teamId });
+  assert.equal(next.status, "ok");
+  assert.equal(next.teamId, dest.teamId);
+  assert.equal((await t.call("mine", 1)).game, "fh8");
+  assert.equal(t.directory.hostAccount(old.teamId), undefined);
+});

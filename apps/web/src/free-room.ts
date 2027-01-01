@@ -1,5 +1,13 @@
 import type { MemberView, RoomCommand, RoomSeat } from "@odysseia/core/room";
+import type { FenghuoResult } from "@odysseia/fenghuo-sanguo/protocol";
 import type { InjectionKey, Ref } from "vue";
+import {
+  allowedAction,
+  type FenghuoFrame,
+  type FenghuoIntent,
+  validFenghuoFrame,
+  validFenghuoResult,
+} from "./fenghuo/frame.js";
 import type { useRoom } from "./live.js";
 import {
   type PartyFrame,
@@ -23,16 +31,34 @@ export const tables = {
   m2: { name: "四川麻将", size: 4 },
   fuse: { name: "炸弹猫", size: 5 },
   fog: { name: "骗子酒馆", size: 4 },
+  fh5: { name: "烽火三国 · 五人身份局", size: 5 },
+  fh8: { name: "烽火三国 · 八人身份局", size: 8 },
 } as const;
 type Game = keyof typeof tables;
-type FreeSeat = RoomSeat | 4;
+type FreeSeat = RoomSeat | 4 | 5 | 6 | 7;
 type FreeMember = Omit<MemberView, "seat"> & { seat: FreeSeat; reserved?: true };
 export type PartyComponent = typeof import("./party/PartyTable.vue")["default"];
 export const partyTableKey: InjectionKey<PartyComponent> = Symbol("派对牌桌");
 export type OutcomeComponent = typeof import("./party/PartyOutcome.vue")["default"];
 export const partyOutcomeKey: InjectionKey<OutcomeComponent> = Symbol("派对终局");
 
-export function isParty(frame: TableFrame | PartyFrame): frame is PartyFrame {
+export type FenghuoComponent = typeof import("./fenghuo/FenghuoTable.vue")["default"];
+export type FenghuoComponents = {
+  table: FenghuoComponent;
+  outcome: typeof import("./fenghuo/FenghuoResult.vue")["default"];
+  catalog: typeof import("./fenghuo/FenghuoCatalog.vue")["default"];
+  cover: string;
+};
+export const fenghuoTableKey: InjectionKey<FenghuoComponent> = Symbol("烽火三国牌桌");
+export const fenghuoOutcomeKey: InjectionKey<FenghuoComponents["outcome"]> = Symbol("烽火三国结算");
+export const fenghuoCatalogKey: InjectionKey<FenghuoComponents["catalog"]> = Symbol("烽火三国图鉴");
+export const fenghuoCoverKey: InjectionKey<string> = Symbol("烽火三国封面");
+
+type Frame = TableFrame | PartyFrame | FenghuoFrame;
+export function isFenghuo(frame: Frame): frame is FenghuoFrame {
+  return frame.game === "fh5" || frame.game === "fh8";
+}
+export function isParty(frame: Frame): frame is PartyFrame {
   return frame.game === "fuse" || frame.game === "fog";
 }
 export type Offer = {
@@ -56,13 +82,14 @@ export type FreeRoom = {
   timing: string;
 } & (
   | { phase: "waiting"; gameId: null; locator: string | null }
-  | { phase: "playing"; gameId: string; stateVersion: number; frame: TableFrame | PartyFrame }
+  | { phase: "playing"; gameId: string; stateVersion: number; frame: Frame }
   | {
       phase: "finished";
       gameId: string;
       summary: string;
       change?: { game: Game; approved: readonly FreeSeat[] };
       partyResult?: PartyResult;
+      fenghuoResult?: FenghuoResult;
       doudizhuBomb?: { seat: number; version: number };
       doudizhuRocket?: { seat: number; version: number };
       mahjongWin?:
@@ -72,7 +99,8 @@ export type FreeRoom = {
     }
 );
 
-type Act = Extract<RoomCommand<TableIntent["action"] | PartyIntent["action"]>, { type: "act" }>;
+export type FreeIntent = TableIntent | PartyIntent | FenghuoIntent;
+type Act = Extract<RoomCommand<FreeIntent["action"]>, { type: "act" }>;
 export type FreeRequest =
   | { type: "create"; mode: "free"; game: Game; preset: string; actionId: string }
   | {
@@ -149,6 +177,7 @@ export function createFree(
 
 export function audience(room: Extract<FreeRoom, { phase: "playing" }>) {
   if (room.game === "fuse" || room.game === "fog") throw Error("派对游戏使用独立的本人帧");
+  if (room.game === "fh5" || room.game === "fh8") throw Error("烽火三国使用独立的本人帧");
   return { game: room.game, seat: room.self, epoch: room.epoch, gameId: room.gameId };
 }
 
@@ -201,15 +230,25 @@ export function matchesRoom(room: FreeRoom, epoch: number) {
     )
       return false;
   }
+  if (
+    "fenghuoResult" in room &&
+    (room.phase !== "finished" || (room.game !== "fh5" && room.game !== "fh8"))
+  )
+    return false;
   if (room.phase === "waiting") return room.gameId === null;
   if (room.phase === "finished") {
     if (!room.gameId.trim()) return false;
     const result = room.partyResult;
+    if (room.game === "fh5" || room.game === "fh8")
+      return (
+        !result && !!room.fenghuoResult && validFenghuoResult(room.fenghuoResult, size, room.gameId)
+      );
     if (room.game !== "fuse" && room.game !== "fog") return !result;
     return !!result && validPartyResult(result, room.game, size);
   }
   if (room.phase !== "playing" || !room.frame || room.game !== room.frame.game) return false;
   const f = room.frame;
+  if (isFenghuo(f)) return validFenghuoFrame(f, room.gameId, room.self, epoch, room.stateVersion);
   if (isParty(f)) {
     return (
       validPartyFrame(f, room.roomId, room.gameId, room.self, epoch, room.stateVersion) &&
@@ -261,11 +300,7 @@ export function changeFree(
   };
 }
 
-export function playFree(
-  room: FreeRoom,
-  epoch: number,
-  intent: TableIntent | PartyIntent,
-): Act | null {
+export function playFree(room: FreeRoom, epoch: number, intent: FreeIntent): Act | null {
   if (
     room.phase !== "playing" ||
     !matchesRoom(room, epoch) ||
@@ -274,7 +309,16 @@ export function playFree(
   )
     return null;
   const { frame } = room;
-  if (isParty(frame)) {
+  if (isFenghuo(frame)) {
+    if (
+      !("game" in intent) ||
+      (intent.game !== "fh5" && intent.game !== "fh8") ||
+      intent.game !== frame.game ||
+      intent.expectedVersion !== room.stateVersion ||
+      !allowedAction(frame, intent.action)
+    )
+      return null;
+  } else if (isParty(frame)) {
     if (
       "game" in intent ||
       intent.expectedVersion !== room.stateVersion ||

@@ -104,3 +104,85 @@ it("目标席位冲突时整笔回滚，未知提交结果不能声称换房失�
   const unclear = switching("失去回执");
   await expect(unclear.run()).rejects.toThrow("未确认");
 });
+
+function seven(game: string, last: number) {
+  const trace: string[] = [];
+  const snapshot = {
+    id: "A",
+    revision: 2,
+    format: `free-v2/${game}`,
+    members: [{ id: "player", seat: last }],
+    held: [] as RoomChange["members"],
+  };
+  const change = {
+    record: { id: snapshot.id, revision: snapshot.revision, snapshot },
+    members: structuredClone(snapshot.members),
+    receipts: [],
+    event: {},
+  };
+  const db = {
+    query: async () => ({ rows: [{ ...change.record, bindings: change.members }] }),
+    connect: async () => ({
+      query: async (sql: string) => {
+        trace.push(sql);
+        return { rowCount: 1 };
+      },
+      release: () => trace.push("归还"),
+    }),
+  } as unknown as Pool;
+  return { journal: roomJournal(db, "seven"), trace, snapshot, change };
+}
+
+it.each([
+  ["x1", 2],
+  ["d1", 3],
+  ["m1", 4],
+  ["m2", 4],
+  ["fog", 4],
+  ["fuse", 5],
+  ["fh5", 5],
+  ["fh8", 8],
+] as const)("008 的 %s 房即使只剩一席也按本房规格 %i 限制读写", async (game, count) => {
+  const good = seven(game, count - 1);
+  await good.journal.save(good.change);
+  expect(good.trace.slice(-2)).toEqual(["COMMIT", "归还"]);
+  expect(await good.journal.load()).toEqual([good.change.record]);
+  const bad = seven(game, count);
+  await expect(bad.journal.save(bad.change)).rejects.toThrow("越界");
+  await expect(bad.journal.load()).rejects.toThrow("越界");
+  expect(bad.trace).toEqual(["BEGIN", "ROLLBACK", "归还"]);
+});
+
+it.each(["负数", "非整数", "未知规格", "同席", "同户", "错席", "缺保留席", "房号", "修订"])(
+  "恢复或保存八席时拒绝%s，不遗留部分变更",
+  async (why) => {
+    const { change, snapshot, journal, trace } = seven("fh8", 7);
+    if (why === "负数") change.members[0] = { id: "player", seat: -1 };
+    if (why === "非整数") change.members[0] = { id: "player", seat: 0.5 };
+    if (why === "未知规格") snapshot.format = "free-v2/fh6";
+    if (why === "同席" || why === "同户") {
+      const other = why === "同席" ? { id: "other", seat: 7 } : { id: "player", seat: 5 };
+      change.members.push(other);
+      snapshot.members.push(other);
+    }
+    if (why === "错席") snapshot.members[0] = { id: "player", seat: 6 };
+    if (why === "缺保留席") snapshot.held.push({ id: "other", seat: 5 });
+    if (why === "房号") snapshot.id = "B";
+    if (why === "修订") snapshot.revision++;
+    await expect(journal.save(change)).rejects.toThrow();
+    await expect(journal.load()).rejects.toThrow();
+    expect(trace).toEqual(["BEGIN", "ROLLBACK", "归还"]);
+  },
+);
+
+it("008 的占席核对不依赖顺序，保留席参与唯一校验，空房只允许清理", async () => {
+  const { change, snapshot, journal } = seven("m1", 3);
+  const other = { id: "other", seat: 0 };
+  change.members.unshift(other);
+  snapshot.held.push(other);
+  await journal.save(change);
+  expect(await journal.load()).toEqual([change.record]);
+  snapshot.members.length = snapshot.held.length = change.members.length = 0;
+  await journal.save(change);
+  await expect(journal.load()).rejects.toThrow("缺少占席");
+});

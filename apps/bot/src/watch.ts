@@ -1,6 +1,6 @@
 import { record } from "./discord-rest.js";
 import type { GameCode, Intent, WatchRoom } from "./live-types.js";
-import { games } from "./lobby.js";
+import { activeGames, games, matchesGame } from "./lobby.js";
 import { isTeamId, validTeam } from "./team-panels.js";
 
 const common = ["status", "online", "waiting", "playing", "features", "games"];
@@ -28,7 +28,7 @@ function catalog(result: Record<string, unknown>, keys: Set<string>, enabled: re
     new Set(released).size !== released.length
   )
     return;
-  const active = enabled.filter((game) => released.includes(game));
+  const active = activeGames(enabled, released);
   return active.length ? active : undefined;
 }
 
@@ -117,6 +117,7 @@ export function changedWatch(
   if (
     !record(result) ||
     result.status !== "ok" ||
+    !matchesGame(result, intent.game) ||
     result.siteClosed ||
     !Array.isArray(result.features) ||
     !result.features.includes("watch")
@@ -128,7 +129,7 @@ export function changedWatch(
     !!game &&
     game === intent.game &&
     capacity === games[game][2] &&
-    validTeam(team, actor, members, capacity) &&
+    validTeam(team, actor, members, capacity, game) &&
     !team.playing &&
     team.id === intent.teamId &&
     (result.teamId === undefined || result.teamId === team.id) &&

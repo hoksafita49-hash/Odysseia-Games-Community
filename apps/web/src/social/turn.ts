@@ -32,6 +32,11 @@ export function turnWindow(room: FreeRoom): string | null {
       if (stage === "declare" && mine.suits?.length) return stage;
       return stage === "turn" && actor === self && mine.actions?.length ? stage : null;
     }
+    case "fh5":
+    case "fh8":
+      return frame.view.self?.seat === self && frame.view.self.actions.length
+        ? frame.view.stage
+        : null;
     case "fog": {
       const { game } = frame.view;
       return game.phase === "play" && game.actor === self && game.legal.length ? game.phase : null;

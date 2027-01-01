@@ -7,6 +7,7 @@
   "exports": {
     ".": "./dist/index.js",
     "./four": "./dist/four.js",
+    "./seven": "./dist/seven.js",
     "./six": "./dist/six.js",
     "./community": "./dist/community.js",
     "./friend-entry": "./dist/friend-entry.js",
@@ -30,6 +31,7 @@
     "@odysseia/bomb-party": "workspace:*"
   },
   "devDependencies": {
+    "@odysseia/fenghuo-sanguo": "workspace:*",
     "socket.io-client": "4.8.4"
   }
 }

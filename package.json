@@ -17,6 +17,7 @@
     "build": "node local-run.ts build",
     "build:four-web": "node local-run.ts build:four-web",
     "build:six-web": "node local-run.ts build:six-web",
+    "build:seven-web": "node local-run.ts build:seven-web",
     "test": "node local-run.ts test",
     "test:integration": "node local-run.ts test:integration",
     "migrate": "node local-run.ts migrate",

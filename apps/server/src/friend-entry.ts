@@ -1,9 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { id } from "./provider.js";
 
-const games = ["x1", "d1", "m1", "m2", "fuse", "fog"] as const;
+const games = ["x1", "d1", "m1", "m2", "fuse", "fog", "fh5", "fh8"] as const;
 type Game = (typeof games)[number];
-const gameCode = (value: unknown): value is Game => games.some((g) => g === value);
 const code = () => randomBytes(32).toString("base64url");
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const lifetime = 300;
@@ -213,6 +212,7 @@ export interface EntryStore {
   members(accounts: string[]): Promise<string[]>;
 }
 type Options = {
+  catalog?: "four" | "six" | "seven";
   store: EntryStore;
   origin: string;
   guildId: string;
@@ -330,6 +330,7 @@ function object(raw: unknown): raw is Record<string, unknown> {
   return !!raw && typeof raw === "object" && !Array.isArray(raw);
 }
 export function friendEntry({
+  catalog,
   store,
   origin,
   guildId,
@@ -348,8 +349,12 @@ export function friendEntry({
       ? entryRevision()
       : null;
   }
+  // 入口版本由服务端绑定。旧面板、通用加入和未消费的个人链接均不得跨版本开新桌。
+  const gameCode = (value: unknown): value is Game =>
+    games.some((g) => g === value) && (catalog === "seven" || (value !== "fh5" && value !== "fh8"));
   const current = (r: Route) => typeof r.revision === "string" && r.revision === entryRevision();
   const valid = (r: Route, actor: string) =>
+    (!("game" in r) || gameCode(r.game)) &&
     r.actorId === actor &&
     r.guildId === guildId &&
     current(r) &&
@@ -383,7 +388,13 @@ export function friendEntry({
   // 仅通过项目用户的私有进程通道调用，网页及 Cloudflare 路由没有此入口。
   async function request(input: unknown, directory: PrivateDirectory): Promise<Reply> {
     const reply = await respond(input, directory);
-    return reply.status === "forbidden" ? reply : { ...reply, features: directory.features };
+    return reply.status === "forbidden"
+      ? reply
+      : {
+          ...reply,
+          features: directory.features,
+          ...(catalog === "seven" ? { games: directory.games } : {}),
+        };
   }
   async function respond(
     input: unknown,
@@ -414,6 +425,15 @@ export function friendEntry({
       return denied;
     // 首次设区需要允许已通过核心鉴权的管理面板在尚未开放的区域显示。
     if (op !== "admin" && !allowed(channelId, parentId)) return denied;
+    if (
+      directory.games.some((g) => !gameCode(g)) ||
+      (catalog === "seven" &&
+        (!directory.games.includes("fh5") ||
+          !directory.games.includes("fh8") ||
+          directory.capacity("fh5") !== 5 ||
+          directory.capacity("fh8") !== 8))
+    )
+      return denied;
     const enabled = (feature: Feature) => directory.features.includes(feature);
     if (
       // 频道与私信共享同一组队记录和冷却。投递方式只留在 Bot，不能用它改变房间协议。
@@ -1100,6 +1120,7 @@ export function friendEntry({
     digest: string,
     actorId: string,
     allowWatch = false,
+    accepts?: (game: Game) => boolean,
   ): Promise<Ticket | WatchTicket | null> {
     if (!/^[a-f0-9]{64}$/.test(digest) || !id(actorId)) return null;
     const key = "entry:" + digest;
@@ -1110,7 +1131,8 @@ export function friendEntry({
     if (
       !(t.kind === "seat" || (allowWatch && t.kind === "watch")) ||
       !gameCode(t.game) ||
-      !valid(t, actorId)
+      !valid(t, actorId) ||
+      (accepts !== undefined && accepts(t.game) !== true)
     )
       return null;
     return (await store.consume(key)) === value && valid(t, actorId) ? t : null;

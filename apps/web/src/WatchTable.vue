@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, inject } from "vue";
+import { useFenghuoSeconds } from "./fenghuo/room-clock.js";
 import { faces } from "./fog-harbor/projection.js";
-import { partyTableKey, tables } from "./free-room.js";
+import { fenghuoTableKey, partyTableKey, tables } from "./free-room.js";
 import GameTable from "./GameTable.js";
 import PokerCard from "./PokerCard.vue";
 import { d1Actions, rank, tileName } from "./table-views.js";
@@ -10,10 +11,15 @@ import { type WatchPacket, watchTable } from "./watch-table.js";
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{ packet: WatchPacket; epoch: number; version: number }>();
 const PartyTable = inject(partyTableKey, null);
+const FenghuoTable = inject(fenghuoTableKey, null);
 const desk = computed(() => {
   const value = watchTable(props.packet, props.epoch, props.version);
+  if (value?.kind === "fenghuo" && !FenghuoTable) return null;
   return value?.kind === "party" && !PartyTable ? null : value;
 });
+const remaining = FenghuoTable
+  ? useFenghuoSeconds(() => (desk.value?.kind === "fenghuo" ? desk.value.frame.clock : null))
+  : null;
 function seat(n: number | null) {
   return n === null ? "" : `${n + 1} 号位`;
 }
@@ -33,6 +39,21 @@ const status = computed(() => {
     return "本局已结束";
   }
   switch (f.game) {
+    case "fh5":
+    case "fh8": {
+      const stages = {
+        lord: "主公选将",
+        choose: "等待选将",
+        play: "出牌",
+        respond: "响应",
+        counter: "等待响应",
+        rescue: "救援",
+        discard: "弃牌",
+        skill: "发动技能",
+        end: "本局已结束",
+      };
+      return seat(f.view.actor) + stages[f.view.stage];
+    }
     case "x1":
       if (f.view.ruling?.type === "review") return "待裁决 · 停钟";
       return (f.view.turn === "red" ? "红方" : "黑方") + (f.view.check ? "应将" : "行棋");
@@ -93,7 +114,12 @@ const description = computed(() => {
   } else if (f.game === "fuse") {
     parts.push(`余牌 ${f.view.remaining} 张，炸弹 ${f.view.bombs} 张`);
     for (const p of f.view.players) parts.push(seat(p.seat) + (p.out ? "出局" : `${p.count} 张`));
-  } else {
+  } else if (f.game === "fh5" || f.game === "fh8") {
+    parts.push(`主公 ${seat(f.view.lord)}，余牌 ${f.view.remaining} 张`);
+    for (const p of f.view.players)
+      parts.push(seat(p.seat) + (p.dead ? "阵亡" : `体力 ${p.hp}，手牌 ${p.count} 张`));
+    if (f.view.result) parts.push(f.view.result.reason);
+  } else if (f.game === "d1" || f.game === "m1" || f.game === "m2") {
     for (const [i, n] of f.view.counts.entries()) parts.push(`${seat(i)} ${n} 张`);
     if (f.game === "d1") {
       if (f.view.bottom) parts.push(`底牌 ${f.view.bottom.map(rank).join("、")}`);
@@ -126,7 +152,9 @@ const description = computed(() => {
     <div class="watch-scene" inert>
       <GameTable v-if="desk.kind === 'table'" :key="epoch" :audience="desk.audience"
         :frame="desk.frame" blocked />
-      <PartyTable v-else-if="PartyTable" :key="epoch" :room-id="desk.roomId"
+      <FenghuoTable v-else-if="desk.kind === 'fenghuo' && FenghuoTable" :key="epoch"
+        :view="desk.frame.view" :viewer-seat="null" :seconds="remaining" busy recovered />
+      <PartyTable v-else-if="desk.kind === 'party' && PartyTable" :key="epoch" :room-id="desk.roomId"
         :game-id="desk.gameId" :self="null" :frame="desk.frame" blocked />
       <div v-if="desk.frame.game === 'd1'" class="watch-poker">
         <div v-for="(count,i) in desk.frame.view.counts" :key="i">
@@ -182,6 +210,8 @@ const description = computed(() => {
   container: watch / size;
   pointer-events: none;
 }
+.watch-scene :deep(.fh-table :is(.fh-motion, .fh-book, .fh-header-log, .fh-sidebar nav)),
+.watch-scene :deep(.fh-table :is(.fh-commands > p, .fh-rotate button, .fh-rotate p:last-of-type)),
 .watch-scene :deep(.v-tools),
 .watch-scene :deep(.fh-tools),
 .watch-scene :deep(.fw-header) {

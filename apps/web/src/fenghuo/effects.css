@@ -1,0 +1,108 @@
+.fh-effect {
+  position: absolute;
+  inset: 47% 28% 22%;
+  pointer-events: none;
+  border-radius: 50%;
+  mix-blend-mode: screen;
+  animation: fh-shine 0.5s ease-out forwards;
+  background: radial-gradient(ellipse, #f5d18675, transparent 68%);
+}
+.fh-effect-slash,
+.fh-effect-play {
+  background: linear-gradient(155deg, transparent 48%, #fffcb3 49%, #ffee87 50%, transparent 52%);
+  animation-name: fh-slash;
+}
+.fh-effect-dodge {
+  background: repeating-linear-gradient(135deg, transparent 8%, #aad3fc8a 9%, transparent 11%);
+  animation-name: fh-slash;
+}
+.fh-effect-arrows {
+  background: repeating-linear-gradient(145deg, transparent 4%, #ffd686af 4.5%, transparent 5%);
+  animation-name: fh-slash;
+}
+.fh-effect-thunder {
+  background: #9adaff;
+  clip-path: polygon(45% 0, 60% 0, 48% 44%, 57% 41%, 40% 100%, 48% 54%, 41% 56%);
+}
+.fh-effect-fire,
+.fh-effect-wound,
+.fh-effect-death,
+.fh-effect-dying {
+  background: radial-gradient(ellipse at bottom, #fffbad, #f8492094 35%, transparent 73%);
+}
+.fh-effect-heal {
+  background: radial-gradient(ellipse, #8cffce94, #30bd7966, transparent 66%);
+}
+.fh-effect-judge,
+.fh-effect-skill,
+.fh-effect-equip {
+  border: 3px double #ffe8a3af;
+}
+.fh-effect-discard {
+  animation-name: fh-away;
+  background: linear-gradient(145deg, #ffeac894, #cb9c5e66);
+  width: 7%;
+  left: 46%;
+  border-radius: 0.3em;
+}
+.fh-battle:has(.fh-effect) .fh-trick {
+  animation: fh-arrival 0.25s ease-out;
+}
+.fh-battle:has(.fh-effect-equip) ~ .fh-bottom .fh-armory {
+  animation: fh-equip 0.4s ease-out;
+}
+@keyframes fh-shine {
+  from {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@keyframes fh-slash {
+  from {
+    transform: translateX(15%) scaleX(0.4);
+  }
+  to {
+    transform: translateX(-12%);
+    opacity: 0;
+  }
+}
+@keyframes fh-away {
+  to {
+    transform: translate(-330%, 75%) rotate(-24deg) scale(0.45);
+    opacity: 0;
+  }
+}
+@keyframes fh-arrival {
+  from {
+    transform: translateY(20%);
+    opacity: 0.45;
+  }
+}
+@keyframes fh-equip {
+  from {
+    box-shadow: inset 0 0 2em #ffe28c;
+  }
+}
+.fh-still .fh-layout * {
+  animation: none;
+  transition: none;
+}
+.fh-still .fh-effect {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fh-table .fh-layout * {
+    animation: none;
+    transition: none;
+  }
+  .fh-table .fh-effect {
+    display: none;
+  }
+}

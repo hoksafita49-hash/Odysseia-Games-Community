@@ -77,7 +77,7 @@ export function webCommand(raw: unknown, games: readonly WebLobbyGame[]): WebLob
           ["web", "channel", "dm"].some((via) => via === x.via) &&
           Array.isArray(ids) &&
           ids.length > 0 &&
-          ids.length <= 4 &&
+          ids.length <= (games.includes("fh8") ? 7 : 4) &&
           ids.every(handle) &&
           new Set(ids).size === ids.length,
         "roomId",

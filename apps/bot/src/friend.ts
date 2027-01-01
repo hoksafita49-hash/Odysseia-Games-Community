@@ -71,7 +71,10 @@ export function friendPorts(): BotPorts<FriendResult> {
   const callRoom = (input: RoomInput, signal: AbortSignal) => {
     if (input.guildId !== guildId || !allowsGuild(guildId))
       throw Error("房间请求与当前服务器不符。");
-    return requestRoom(socketPath, input, signal);
+    return requestRoom(socketPath, input, signal).then((result) => {
+      if (result.game && !friendGames.includes(result.game)) throw Error("当前游戏尚未开放。");
+      return result;
+    });
   };
   const banner = panelBanner();
   return {
@@ -94,7 +97,8 @@ export function friendPorts(): BotPorts<FriendResult> {
       async request({ inviteRef, messageId: _messageId, ...entry }, signal) {
         const result = await callRoom({ ...entry, inviteId: inviteRef }, signal);
         if (entry.op === "join") return { kind: "join", result };
-        if (result.status !== "ok") return { kind: "unavailable" };
+        if (result.status !== "ok" || (entry.game && result.game !== entry.game))
+          return { kind: "unavailable" };
         if (entry.op === "decline")
           return { kind: "declined", ...(result.teamId ? { teamId: result.teamId } : {}) };
         const summary = privateInvitation(result);

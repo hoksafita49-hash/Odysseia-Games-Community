@@ -68,6 +68,8 @@ const gameNames: Record<WebLobbyGame, string> = {
   m2: "四川麻将",
   fuse: "炸弹猫",
   fog: "骗子酒馆",
+  fh5: "烽火三国（五人）",
+  fh8: "烽火三国（八人）",
 };
 const hash = (input: string) => createHash("sha256").update(input).digest("hex");
 const batch = (room: string, tag: string | number | null) => hash(JSON.stringify([room, tag]));

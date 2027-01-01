@@ -2,8 +2,9 @@ import { fourWeb } from "./four-web.mjs";
 import base from "./vite.config.ts";
 
 export default async ({ mode, command }) => {
-  if (mode === "six" && command !== "build") throw Error("六款入口仅用于构建");
-  const entry = fourWeb(mode === "six" ? "six" : "four");
+  if ((mode === "six" || mode === "seven") && command !== "build")
+    throw Error("六款和七款入口仅用于构建");
+  const entry = fourWeb(mode === "six" || mode === "seven" ? mode : "four");
   const { ODYSSEIA_ORIGIN, ODYSSEIA_SOURCE_URL, ODYSSEIA_REVISION } = process.env;
   if (
     mode === "six" &&

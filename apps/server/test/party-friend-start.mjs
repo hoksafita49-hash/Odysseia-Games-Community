@@ -124,6 +124,8 @@ const built = process.argv.includes("--dist");
 const root = new URL(built ? "../dist/" : "../src/", import.meta.url);
 const hook = registerHooks({
   resolve(name, context, next) {
+    if (["./seven.js", "./fenghuo-port.mjs", "@odysseia/fenghuo-sanguo"].includes(name))
+      throw Error("六款服务不能依赖七款临时入口或引擎");
     if (context.parentURL?.startsWith(root.href)) {
       if (Object.hasOwn(mocks, name)) {
         const code = `const fixture=globalThis[Symbol.for("odysseia.party.test")];${mocks[name]}`;

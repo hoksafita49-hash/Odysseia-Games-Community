@@ -146,8 +146,8 @@ function wire() {
   };
 }
 const active: ReturnType<typeof useRoom>[] = [];
-async function attach() {
-  const live = useRoom(vi.fn(), false, "six");
+async function attach(catalog: "six" | "seven" = "six") {
+  const live = useRoom(vi.fn(), false, catalog);
   active.push(live);
   const socket = wire();
   await live.start();
@@ -164,6 +164,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
   io.mockReset();
 });
+
+it.each(["six", "seven"] as const)(
+  "%s 目录对五人及八人身份桌的开放与连接类型一致",
+  async (catalog) => {
+    const w = await attach(catalog);
+    const rest = ["fh5", "fh8"].map((game) => ({
+      game,
+      mode: "free",
+      preset: "standard",
+      label: "标准",
+    }));
+    await w.reply(w.command, 0, {
+      ...sync,
+      offers: catalog === "seven" ? [...offers, ...rest] : offers,
+    });
+    const client = w.live.lobby;
+    expect(client.enabled.value).toBe(true);
+    await w.reply("web:areas", 0, { areas, selected: "east" });
+    const data = {
+      ...state,
+      games: [
+        { game: "fh5", capacity: 5, ...counts },
+        { game: "fh8", capacity: 8, ...counts },
+      ],
+    };
+    await w.reply("web:lobby", 0, { ok: true, state: data });
+    if (catalog === "six") expect(client.state.value).toBeNull();
+    else expect(client.state.value?.games).toEqual(data.games);
+  },
+);
 
 it("待更新的房间推送不打断搜索，同桌同步重新核实候选且不闪空，失权即撤下", async () => {
   const w = await attach();

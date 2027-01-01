@@ -1,8 +1,8 @@
 import { isId } from "./config.js";
 import { type Rest, record } from "./discord-rest.js";
 import type { PublishInvite } from "./invitation-cleanup.js";
-import type { BotPorts, Entry, Intent, Message } from "./live-types.js";
-import { decodeLobby, invitees } from "./lobby.js";
+import type { BotPorts, Entry, GameCode, Intent, Message } from "./live-types.js";
+import { decodeLobby, games, invitees, isFenghuo, matchesGame } from "./lobby.js";
 import { currentRoles, memberProof } from "./proof.js";
 import { batchCard, type Dispatch, invitationSender, targeted } from "./target-card.js";
 
@@ -22,9 +22,11 @@ export async function deliverBatch<Result>(
   const { targetIds, delivery } = action;
   if (
     !ports.cards ||
-    !invitees(targetIds) ||
+    !action.game ||
+    !invitees(targetIds, games[action.game][2] - 1) ||
     targetIds.includes(actor.actorId) ||
     !record(result) ||
+    !matchesGame(result, action.game) ||
     result.status !== "ok" ||
     !Array.isArray(result.invitations) ||
     result.invitations.length !== targetIds.length ||
@@ -71,6 +73,7 @@ export async function deliverBatch<Result>(
           ...actor,
           ...(revision === undefined ? {} : { revision }),
           op: "sendInvite",
+          ...(isFenghuo(action.game) ? { game: action.game } : {}),
           inviteRef: item.inviteRef,
           interactionId,
           messageId: interactionId,
@@ -166,7 +169,7 @@ export function directSwitch(
     !record(confirm) ||
     confirm.type !== 2 ||
     typeof confirm.custom_id !== "string" ||
-    !confirm.custom_id.startsWith("og:p:switch:") ||
+    !/^og:p:(switch|fh[58]):/.test(confirm.custom_id) ||
     !confirm.custom_id.endsWith(`:${inviteRef}`) ||
     !record(keep) ||
     keep.type !== 2 ||
@@ -180,7 +183,12 @@ export function directSwitch(
       {
         type: 1,
         components: [
-          { ...confirm, custom_id: confirm.custom_id.replace("og:p:switch:", "og:dm:s:") },
+          {
+            ...confirm,
+            custom_id: confirm.custom_id
+              .replace("og:p:switch:", "og:dm:s:")
+              .replace("og:p:", "og:dm:"),
+          },
           { ...keep, custom_id: `og:dm:k:${channel}:${actor}:${inviteRef}` },
         ],
       },
@@ -189,7 +197,11 @@ export function directSwitch(
 }
 
 // 私信只处理由本应用直接投递给本人的邀请。没有来源或跨收件人的消息不提供任何操作。
-export function directInvite(event: Record<string, unknown>, app: string) {
+export function directInvite(
+  event: Record<string, unknown>,
+  app: string,
+  enabled: readonly GameCode[] = [],
+) {
   const { data, message, user, channel } = event;
   if (
     event.type !== 3 ||
@@ -230,7 +242,7 @@ export function directInvite(event: Record<string, unknown>, app: string) {
     )
   )
     return;
-  if (/^og:dm:[sk]:/.test(data.custom_id)) {
+  if (/^og:dm:([sk]|fh[58]):/.test(data.custom_id)) {
     const meta = message.interaction_metadata ?? message.interaction;
     const row: unknown = message.components[0];
     if (
@@ -252,7 +264,7 @@ export function directInvite(event: Record<string, unknown>, app: string) {
       !record(confirm) ||
       confirm.type !== 2 ||
       typeof confirm.custom_id !== "string" ||
-      !confirm.custom_id.startsWith("og:dm:s:") ||
+      !/^og:dm:(s|fh[58]):/.test(confirm.custom_id) ||
       !record(keep) ||
       keep.type !== 2 ||
       typeof keep.custom_id !== "string"
@@ -260,8 +272,11 @@ export function directInvite(event: Record<string, unknown>, app: string) {
       return;
     const source = directButton(keep.custom_id, user.id);
     const intent = decodeLobby(
-      { component_type: 2, custom_id: confirm.custom_id.replace("og:dm:s:", "og:p:switch:") },
-      [],
+      {
+        component_type: 2,
+        custom_id: confirm.custom_id.replace("og:dm:s:", "og:p:switch:").replace("og:dm:", "og:p:"),
+      },
+      enabled,
     );
     if (
       source?.op !== "keep" ||

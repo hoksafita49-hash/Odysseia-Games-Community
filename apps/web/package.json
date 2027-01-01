@@ -6,6 +6,7 @@
   "type": "module",
   "dependencies": {
     "@odysseia/core": "workspace:*",
+    "@odysseia/fenghuo-sanguo": "workspace:*",
     "vue": "3.5.48",
     "@odysseia/ui": "workspace:*",
     "socket.io-client": "4.8.4",

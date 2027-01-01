@@ -9,8 +9,49 @@ export const games = {
   m2: ["四川麻将", 4, 4],
   fuse: ["炸弹猫", 2, 5],
   fog: ["骗子酒馆", 4, 4],
+  fh5: ["烽火三国 · 5 人", 5, 5],
+  fh8: ["烽火三国 · 8 人", 8, 8],
 } as const;
-export const gameMarks = { d1: "🃏", x1: "🏮", m1: "🀄", m2: "🎋", fuse: "💣", fog: "🎭" } as const;
+export const gameMarks = {
+  d1: "🃏",
+  x1: "🏮",
+  m1: "🀄",
+  m2: "🎋",
+  fuse: "💣",
+  fog: "🎭",
+  fh5: "🏯",
+  fh8: "🏯",
+} as const;
+export const fenghuo = ["fh5", "fh8"] as const;
+export function isFenghuo(game: unknown): game is (typeof fenghuo)[number] {
+  return game === "fh5" || game === "fh8";
+}
+export function hasFenghuo(catalog: unknown) {
+  return Array.isArray(catalog) && fenghuo.every((code) => catalog.includes(code));
+}
+// 配置只表示 Bot 能识别的路由，实际开放以本次服务端回执为准。
+export function activeGames(enabled: readonly GameCode[], catalog?: readonly GameCode[]) {
+  if (catalog !== undefined && !Array.isArray(catalog)) return [];
+  const pair = hasFenghuo(enabled) && hasFenghuo(catalog);
+  const source: readonly GameCode[] = catalog ?? enabled;
+  return source.filter((id) => enabled.includes(id) && (!isFenghuo(id) || pair));
+}
+
+export function matchesGame(
+  result: { game?: unknown; games?: unknown; capacity?: unknown; team?: unknown; link?: unknown },
+  expected?: GameCode,
+) {
+  const { game, capacity } = result;
+  if (!isFenghuo(game) && !isFenghuo(expected)) return capacity !== 8;
+  const route = game ?? expected;
+  return (
+    isFenghuo(route) &&
+    (game !== undefined || (result.team === undefined && result.link === undefined)) &&
+    (!expected || route === expected) &&
+    hasFenghuo(result.games) &&
+    (capacity === undefined || capacity === games[route][2])
+  );
+}
 
 export type LobbyControl =
   | { type: 2; style: 1 | 2 | 3 | 4; label: string; emoji: { name: string }; custom_id: string }
@@ -58,7 +99,7 @@ export function memberSelect(
   };
 }
 
-export function invitees(ids: unknown, max = 4): ids is string[] {
+export function invitees(ids: unknown, max = games.fh8[2] - 1): ids is string[] {
   return (
     Array.isArray(ids) &&
     ids.length > 0 &&
@@ -106,6 +147,7 @@ function watchPage(
   if (op === "watchFilter") {
     if (data.component_type !== 3 || data.values?.length !== 1) return;
     const filter = data.values[0];
+    if (filter === "fh" && hasFenghuo(enabled)) return { op: "panel", view: "fhWatch", ...back };
     const game = enabled.find((id) => id === filter);
     if (filter !== "all" && !game) return;
     return { op: "watchList", page: 1, ...(game ? { game } : {}), ...back };
@@ -163,6 +205,11 @@ function publicSeat(
   return;
 }
 
+// 旧六款的房间控件只有房号。新规格还要带上点击时看到的玩法，不能只用最新房号补猜。
+export function teamAction(action: string, team: string, game: GameCode) {
+  return `${action}:${team}${isFenghuo(game) ? `:${game}` : ""}`;
+}
+
 // 每个按钮由 Bot 自己的消息签发。此处只解读位置与意图，资格和人数由房间服务最终裁定。
 export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): Intent | undefined {
   if (!data.custom_id.startsWith("og:p:") || data.custom_id.length > 100) return;
@@ -170,6 +217,14 @@ export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): 
   const [op, key, param, from, ref] = parts;
   const game = enabled.find((code) => code === key);
   const { component_type: type, values, selection } = data;
+  const roomKey = (size: number) => {
+    if (!isTeamId(key)) return;
+    if (parts.length === size) return { teamId: key };
+    const route = parts[size];
+    if (parts.length === size + 1 && isFenghuo(route) && hasFenghuo(enabled))
+      return { teamId: key, game: route };
+    return;
+  };
   if (op === "watch" || op === "watchList" || op === "watchFilter" || op === "watchReturn")
     return watchPage(data, parts, enabled);
   if (
@@ -190,6 +245,10 @@ export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): 
   }
   if (type === 3 && values?.length === 1) {
     const choice = values[0];
+    if (choice === "fh" && parts.length === 1 && hasFenghuo(enabled)) {
+      if (op === "new") return { op: "panel", view: "fhRecruit" };
+      if (op === "filter") return { op: "panel", view: "fhBrowse" };
+    }
     if (op === "new" && parts.length === 1) {
       const selected = enabled.find((id) => id === choice);
       if (selected) return { op: "create", game: selected, recruit: true };
@@ -200,15 +259,18 @@ export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): 
       const selected = enabled.find((id) => id === choice);
       if (selected) return { op: "browse", game: selected, page: 1 };
     }
-    if (parts.length === 2 && isTeamId(key) && choice) {
+    const room = roomKey(2);
+    if (room && choice) {
       if (op === "cancel" && /^[A-Za-z0-9_-]{22}$/.test(choice))
-        return { op: "cancelInvite", teamId: key, inviteId: choice };
+        return { op: "cancelInvite", ...room, inviteId: choice };
       if (op === "member" && isId(choice))
-        return { op: "team", teamId: key, view: "member", memberId: choice };
+        return { op: "team", ...room, view: "member", memberId: choice };
     }
     return;
   }
   if (type !== 2 || values !== undefined) return;
+  if (op === "game" && isFenghuo(game) && hasFenghuo(enabled) && parts.length === 2)
+    return { op, game };
   if (
     op === "browse" &&
     (game || key === "all") &&
@@ -239,8 +301,10 @@ export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): 
       ...(param ? { teamId: param } : {}),
     };
   }
-  if ((op === "transfer" || op === "kick") && parts.length === 3 && isTeamId(key) && isId(param))
-    return { op, teamId: key, targetId: param };
+  if ((op === "transfer" || op === "kick") && isId(param)) {
+    const room = roomKey(3);
+    return room ? { op, ...room, targetId: param } : undefined;
+  }
   // 同一房间可以更换游戏。旧按钮缺少当时的玩法时，不能按现有房间补猜。
   if ((op === "openWatch" || op === "closeWatch") && parts.length === 3 && isTeamId(key)) {
     const actual = enabled.find((id) => id === param);
@@ -252,7 +316,11 @@ export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): 
     if (actual) return publicSeat(key, actual, from);
     return;
   }
-  if (op === "switch" && (parts.length === 4 || parts.length === 5)) {
+  const invitedGame = isFenghuo(op) && hasFenghuo(enabled) ? op : undefined;
+  if (
+    (op === "switch" && (parts.length === 4 || parts.length === 5)) ||
+    (invitedGame && parts.length === 4)
+  ) {
     const unpack = (str?: string) =>
       str?.replace(
         /^([a-f\d]{8})([a-f\d]{4})([a-f\d]{4})([a-f\d]{4})([a-f\d]{12})$/,
@@ -262,15 +330,22 @@ export function decodeLobby(data: ComponentData, enabled: readonly GameCode[]): 
       switchFrom = unpack(param);
     if (!isTeamId(teamId) || !isTeamId(switchFrom) || teamId === switchFrom || !from) return;
     if (parts.length === 4 && /^[A-Za-z0-9_-]{22}$/.test(from))
-      return { op: "join", teamId, switchFrom, inviteId: from };
+      return {
+        op: "join",
+        teamId,
+        switchFrom,
+        inviteId: from,
+        ...(invitedGame ? { game: invitedGame } : {}),
+      };
     const actual = enabled.find((id) => id === from);
     if (actual && ref) return publicSeat(teamId, actual, ref, switchFrom);
     return;
   }
-  if (parts.length !== 2 || !isTeamId(key)) return;
-  if (op === "more" || op === "disband") return { op: "team", teamId: key, view: op };
-  if (op === "confirm") return { op: "teamDisband", teamId: key };
+  const room = roomKey(2);
+  if (!room) return;
+  if (op === "more" || op === "disband") return { op: "team", ...room, view: op };
+  if (op === "confirm") return { op: "teamDisband", ...room };
   const action = controls.find((name) => name === op);
-  if (action) return { op: action, teamId: key };
+  if (action) return { op: action, ...room };
   return;
 }
