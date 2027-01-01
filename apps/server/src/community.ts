@@ -99,6 +99,7 @@ function prepareFriends(catalog: ProductionCatalog, args: [input: Record<string,
       rules.length !== 1 ||
       rules[0]?.guildId !== guildId ||
       typeof areas?.allowed !== "function" ||
+      typeof policy.tableAllowed?.gamesFor !== "function" ||
       typeof entryRevision !== "function"
     )
       throw Error("正式服来源或准入范围不符");
@@ -142,6 +143,7 @@ function prepareFriends(catalog: ProductionCatalog, args: [input: Record<string,
         origin: site,
         guildId,
         allowed: areas.allowed,
+        tableGamesFor: policy.tableAllowed.gamesFor,
         entryRevision,
       });
       const discord = Object.freeze<NonNullable<Services["discord"]>>({

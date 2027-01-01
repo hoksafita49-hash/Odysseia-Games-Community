@@ -1,4 +1,4 @@
-"""正式服区域与常驻面板。cycle 备份并演练，drill <编号> <摘要> 仅演练，不写现役目录。"""
+"""正式服区域、常驻面板与小游戏。cycle 备份并演练，drill <编号> <摘要> 仅演练，不写现役目录。"""
 from hashlib import sha256
 import importlib.util
 import json
@@ -16,7 +16,10 @@ PREFIX = f'{APP}-{GUILD}'
 AREAS = PREFIX + '.areas.json'
 PANEL = re.compile(re.escape(PREFIX) + r'-([0-9]+)\.panel(\.replacing)?')
 CONTEXT = f'odysseia/discord/{APP}/{GUILD}/v1\0'.encode('ascii')
-LIMIT = 4 * 1024**2
+LIMIT = 16 * 1024**2  # 包括小游戏战绩，对齐 health.DISCORD_ARCHIVE_LIMIT。
+GAME_FILES = {'game-access.json', 'mystery.json'}
+GAMES = {'mute', 'name', 'duel', 'devil', 'pressure'}
+TARGETS = GAMES | {'mystery', 'table', 'x1', 'd1', 'm1', 'm2', 'fog', 'fuse', 'fh5', 'fh8'}
 STAGE = 'local'
 
 
@@ -63,11 +66,64 @@ def unique(items):
     return result
 
 
+def validate_access(data):
+    # 对齐 Bot 的 GameAccess。单服目录由部署配置选定，归档上下文绑定应用与服务器。
+    need(isinstance(data, dict) and set(data) == {'areas', 'cooldowns'}
+         and isinstance(data['areas'], dict) and isinstance(data['cooldowns'], dict))
+    for area, setting in data['areas'].items():
+        need(identifier(area) and isinstance(setting, dict)
+             and set(setting) <= {'manager', 'owner', 'minutes'})
+        for key, values in setting.items():
+            need(isinstance(values, dict))
+            if key == 'minutes':
+                need(set(values) <= GAMES | {'mystery'}
+                     and all(type(v) is int and 0 <= v <= 1440 for v in values.values()))
+            else:
+                need(set(values) <= TARGETS and all(type(v) is bool for v in values.values()))
+    for key, expiry in data['cooldowns'].items():
+        user, _, game = key.partition(':')
+        need(identifier(user) and game in GAMES and type(expiry) is int and 0 < expiry < 2**53)
+
+
+def validate_mystery(data):
+    # 归档只核实宿主格式，局内细节留给相应版本 Bot 校验，不提取或打印私有信息。
+    maps = {'rooms', 'locks', 'garbage', 'book'}
+    lists = {'audit', 'recent', 'names'}
+    fields = maps | lists | {'version', 'app', 'guild', 'nextCheck'}
+    need(isinstance(data, dict) and fields <= set(data) <= fields | {'mutes'}
+         and type(data['version']) is int and data['version'] == 1
+         and data['app'] == APP and data['guild'] == GUILD
+         and type(data['nextCheck']) is int and 0 <= data['nextCheck'] < 2**53
+         and all(isinstance(data[key], dict) for key in maps)
+         and all(isinstance(data[key], list) for key in lists)
+         and all(isinstance(value, str) for value in data['names']))
+    mutes = data.get('mutes', {})
+    need(isinstance(mutes, dict)
+         and all(identifier(user) and isinstance(item, dict)
+                 and item.get('game') in ('duel', 'devil', 'pressure')
+                 and type(item.get('segment')) is int and item['segment'] >= 0
+                 for user, item in mutes.items()))
+    book = data['book']
+    need(set(book) == {'players', 'receipts'} and all(isinstance(v, dict) for v in book.values())
+         and all(identifier(user) and isinstance(row, dict) for user, row in book['players'].items())
+         and all(v is True for v in book['receipts'].values()))
+
+
+def reject_constant(_):
+    raise ValueError('游戏状态含非 JSON 数值')
+
+
 def validate(files):
     need(isinstance(files, dict) and len(files) <= 4096)
     for name, value in files.items():
         need(isinstance(value, str))
-        if name == AREAS:
+        if name in GAME_FILES:
+            data = json.loads(value, object_pairs_hook=unique, parse_constant=reject_constant)
+            if name == 'game-access.json':
+                validate_access(data)
+            else:
+                validate_mystery(data)
+        elif name == AREAS:
             data = json.loads(value, object_pairs_hook=unique)
             required = {'guildId', 'applicationId', 'allowedIds', 'excludedIds'}
             optional = {'ownerIds', 'forumIds', 'textIds'}
@@ -95,11 +151,12 @@ def inventory(b, folder):
     total = 0
     for path in folder.iterdir():
         name = path.name
-        if name != AREAS and not PANEL.fullmatch(name):
+        if name != AREAS and name not in GAME_FILES and not PANEL.fullmatch(name):
             continue  # 不打开临时邀请、招募、维护开关、写入锁和其他文件。
         s = b.private_info(path)
         total += s.st_size
-        need(len(result) < 4096 and total <= LIMIT and (name == AREAS or s.st_size <= 21))
+        need(len(result) < 4096 and total <= LIMIT
+             and (name == AREAS or name in GAME_FILES or s.st_size <= 21))
         result[name] = (s.st_size, s.st_dev, s.st_ino, s.st_mtime_ns, s.st_ctime_ns)
     return result
 
@@ -137,7 +194,7 @@ def execute(b, aes, source, runtime, args):
     if cycle:
         STAGE = 'capture'
         files = capture(b, source)
-        payload = json.dumps(files, sort_keys=True, separators=(',', ':')).encode('utf8')
+        payload = json.dumps(files, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf8')
         need(len(payload) <= b.ARCHIVE_LIMIT - 28)
         STAGE = 'archive'
         code = os.urandom(16).hex()

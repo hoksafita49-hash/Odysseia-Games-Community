@@ -59,6 +59,7 @@ export function privatePolicy() {
     policyVersion: 1,
     areas: { allowed: (id, parent) => id === area.channelId && parent === undefined },
     entryRevision: () => "normal",
+    tableAllowed: { gamesFor: () => ["x1", "d1", "m1", "m2", "fuse", "fog"] },
   };
 }
 export const discordSocket = () => "合成进程通道";

@@ -325,13 +325,17 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
         : undefined;
     const seat = sameSeat(actor);
     const filter = read.type === "state" ? read.game : undefined;
+    const open = entry.availableGames(ctx.source, directory);
     const occupied = own(actor);
     const blocked = occupied && (!seat || seat.playing || !directory.features.includes("switch"));
     const visible = blocked
       ? []
       : directory
           .browse(ctx.source, ctx.revision)
-          .filter((r) => r.publicSlots > 0 && r.roomId !== seat?.roomId && !r.playing);
+          .filter(
+            (r) =>
+              open.includes(r.game) && r.publicSlots > 0 && r.roomId !== seat?.roomId && !r.playing,
+          );
     const rows = visible
       .filter((r) => !filter || r.game === filter)
       .sort(
@@ -340,7 +344,9 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
           b.members - a.members ||
           a.roomId.localeCompare(b.roomId),
       );
-    const watch = directory.mayWatch(ctx.player.id) ? directory.spectating(ctx.source) : [];
+    const watch = directory.mayWatch(ctx.player.id)
+      ? directory.spectating(ctx.source).filter((r) => open.includes(r.game))
+      : [];
     const tables = watch.filter((r) => !filter || r.game === filter);
     const pages = Math.max(1, Math.ceil(Math.max(rows.length, tables.length) / 10));
     const page = Math.min(pages, read.type === "state" ? (read.page ?? 1) : 1);
@@ -356,7 +362,9 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
       usersHere.add(user.account);
       if (user.avatar) avatars.set(user.account, user.avatar);
     }
-    const displayed = directory.visibleTables(ctx.player.id, ctx.source);
+    const displayed = directory
+      .visibleTables(ctx.player.id, ctx.source)
+      .filter((r) => open.includes(r.game));
     // 只按获准查看的桌并集计数。已失效的可搜索成员不可因此重新进入邀请名单。
     for (const t of displayed) for (const account of t.online) usersHere.add(account);
     const host = (roomId: string) => {
@@ -376,13 +384,14 @@ export function webLobby(entry: FriendEntry, directory: PrivateDirectory, port: 
         watching: watch.filter((r) => !game || r.game === game).length,
       };
     };
-    const admin = seat?.host && !seat.playing && initial?.roomId === seat.roomId;
+    const admin =
+      seat?.host && open.includes(seat.game) && !seat.playing && initial?.roomId === seat.roomId;
     return {
       scope: key("scope", seat?.roomId ?? ""),
       receiptScope: actor.receiptScope,
       now: now(),
       counts: counts(),
-      games: directory.games.map((game) => ({
+      games: open.map((game) => ({
         game,
         capacity: directory.capacity(game) ?? 0,
         ...counts(game),

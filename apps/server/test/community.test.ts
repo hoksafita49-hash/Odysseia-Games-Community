@@ -13,6 +13,7 @@ const identity = vi.hoisted(() => ({
   policyVersion: 1,
   areas: { allowed: () => true },
   entryRevision: () => "normal",
+  tableAllowed: { gamesFor: () => ["x1", "d1", "m1", "m2", "fuse", "fog"] },
 }));
 vi.mock("@odysseia/bot/authorization", () => ({
   privatePolicy: () => identity,

@@ -12,6 +12,7 @@ const area = { guildId: "101", channelId: "102", actorId: "103", interactionId: 
 const policy = {
   origin,
   entryRevision: () => "normal",
+  tableAllowed: { gamesFor: () => [...six, "fh5", "fh8"] },
   guildId: area.guildId,
   applicationId: "100000000000000001",
   policyVersion: 9,

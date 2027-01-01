@@ -49,13 +49,17 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   for (const name of await readdir(directory)) {
-    if (name === "10-20.areas.json" || name === "10-20.areas.json.tmp")
+    if (
+      ["10-20.areas.json", "10-20.areas.json.tmp", "mystery.json", "game-access.json"].includes(
+        name,
+      )
+    )
       await unlink(join(directory, name));
   }
   await rmdir(directory);
 });
 
-function fixture(type = 11) {
+function fixture(type = 11, controls = false) {
   const data = new Map<string, unknown>([
     ["/channels/30", { ...topic }],
     ["/channels/31", { ...forum }],
@@ -81,13 +85,15 @@ function fixture(type = 11) {
     origin,
     allowsGuild,
     panelDirectory: directory,
+    ...(controls ? { tableAreas: areas } : {}),
     ...createFriendCards(["x1"], origin),
     game: { request },
     authorize: areas.authorize,
     postArea: postInteractions(areas),
     manageArea: areaInteractions(areas, request),
   };
-  const route = liveInteractions(ports, rest, ids, new AbortController().signal);
+  const stop = new AbortController();
+  const route = liveInteractions(ports, rest, ids, stop.signal);
   let sequence = 700;
   async function send(member: typeof owner, interaction: object) {
     const id = String(++sequence);
@@ -169,9 +175,47 @@ function fixture(type = 11) {
       },
     });
   }
-  return { areas, command, manage, click, data, rest, request };
+  return { areas, command, manage, click, data, rest, request, stop };
 }
+it("原区域排除仅向私有房间端传递已核准的目标，未知位置不触发清理", async () => {
+  const f = fixture(11, true);
+  try {
+    await f.manage("排除", "36");
+    expect(f.request).not.toHaveBeenCalled();
+    const reply = await f.manage("排除", "31");
+    expect(reply).not.toHaveProperty("closedArea");
+    expect(f.request.mock.calls.map(([v]) => [v.op, v.channelId])).toEqual([
+      ["releaseClosed", "31"],
+    ]);
+  } finally {
+    f.stop.abort();
+  }
+});
 
+it("旧按钮仍核对上级禁用，原自助关闭按实际操作者和交互号重新检查关闭范围", async () => {
+  const f = fixture(11, true);
+  try {
+    const button = await f.command("开放状态");
+    await writeFile(
+      join(directory, "game-access.json"),
+      JSON.stringify({ areas: { "31": { manager: { table: false } } }, cooldowns: {} }),
+    );
+    expect(JSON.stringify(await f.click(button))).toContain("管理组");
+    expect(f.areas.allowed("30", "31")).toBe(false);
+    await unlink(join(directory, "game-access.json"));
+    await fixture().command("自助开启");
+    expect(f.areas.allowed("30", "31")).toBe(true);
+    await f.command("自助关闭");
+    expect(f.request.mock.calls[0]?.[0]).toMatchObject({
+      actorId: "51",
+      interactionId: "703",
+      channelId: "30",
+      op: "releaseClosed",
+    });
+  } finally {
+    f.stop.abort();
+  }
+});
 it.each([11, 12])(
   "旧文字频道授权在类型 %i 的子区首次交互核实后继续生效，保留其它记录",
   async (type) => {
@@ -268,11 +312,20 @@ it("普通成员的查看资格只允许查状态，没有玩家身份组不发�
   expect(f.request).not.toHaveBeenCalled();
 });
 
-it("同为公开讨论串的文字频道子区不能用论坛指令自助开放", async () => {
-  const f = fixture();
+it.each([11, 12])("普通文字子区 %i 只允许创建者自助开放，不能解除父级排除", async (type) => {
+  const f = fixture(type);
+  f.data.set("/channels/30", { ...topic, type });
   f.data.set("/channels/31", { ...forum, type: 0 });
-  expect(JSON.stringify(await f.command("自助开启"))).toContain("论坛帖子");
+  expect(JSON.stringify(await f.command("自助开启", reader))).toContain("只有当前");
   expect(await readdir(directory)).toEqual([]);
+  await f.command("自助开启");
+  expect(f.areas.allowed("30", "31")).toBe(true);
+  expect(f.areas.allowed("32", "31")).toBe(false);
+  await f.command("自助关闭");
+  expect(f.areas.allowed("30", "31")).toBe(false);
+  await f.manage("排除", "31");
+  await f.command("自助开启");
+  expect(f.areas.allowed("30", "31")).toBe(false);
   expect(f.request).not.toHaveBeenCalled();
 });
 

@@ -325,7 +325,9 @@ class Offline(unittest.TestCase):
 
     def test_discord_directory_metadata_and_capacity(self):
         archive = DISCORD / ARCHIVE
-        limit = 4 * 1024**2
+        limit = 16 * 1024**2
+        with patch.dict(self.files, {archive: item(st_size=5 * 1024**2)}):
+            self.check(True)
         for bad in (item(st_size=29), item(st_size=limit + 1), item(st_mtime=NOW + 1),
                     item(st_uid=0), item(mode=0o644), item(stat.S_IFLNK), item(st_nlink=2)):
             with patch.dict(self.files, {archive: bad}):

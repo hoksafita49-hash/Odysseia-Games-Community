@@ -1,3 +1,7 @@
+import {tableControls} from "./mystery/table.js";
+import {parseMystery} from "./mystery/commands.js";
+import {mystery} from "./mystery/runtime.js";
+import { authorization } from "./config/authorization.js";
 import { notice } from "./appearance.js";
 import { regionCommand } from "./area-interactions.js";
 import { areaAction } from "./area-panel.js";
@@ -206,6 +210,7 @@ export function liveInteractions<Result>(
   const guard = createReplayGuard();
   const panels = panelBinding(ports.panelDirectory, app, guild, rest, ports.banner);
   const offers = recruitment(ports, rest, stop, track);
+  const mini=ports.tableAreas&&guild===authorization.guildId?mystery(ports.panelDirectory,app,authorization,ports.tableAreas,rest,stop,track,tableControls(ports,panels,offers,payload,stop),ports.enabledGames):undefined;
   const invites = invitationCleanup(ports, rest, stop, track);
   const teams = teamPanels(ports, rest, stop, payload, track);
   if (ports.openWeb && track) track(ports.openWeb(rest, invites.publish, offers.update, stop));
@@ -257,6 +262,13 @@ export function liveInteractions<Result>(
     )
       return;
     // 其他指令（包括公告）不截取、不应答。禁止全局同名指令和私信冒充服内入口。
+    if(!direct&&member&&mini&&(
+      (event.type===2&&typeof data.name==="string"&&parseMystery(data)&&data.guild_id===guild&&isId(data.id)&&ids.get(data.name)===data.id)||
+      ((event.type===3||event.type===5)&&typeof data.custom_id==="string"&&/^(ms|mr|mn):/.test(data.custom_id))
+    )){
+      await mini({id,token,actor,channel,member,event,data});
+      return;
+    }
     let intent: Intent | undefined;
     let post: ReturnType<typeof postCommand>;
     let region: ReturnType<typeof regionCommand>;
@@ -424,6 +436,8 @@ export function liveInteractions<Result>(
           signal,
           rest,
         );
+        if (post === "close" && response && "closedArea" in response && response.closedArea === channel)
+          await mini?.close(channel, actor, id);
         return payload(response ?? notice("denied", denied), ports.origin);
       }
       if (!intent || (intent.game !== undefined && !ports.enabledGames.includes(intent.game)))
@@ -591,6 +605,8 @@ export function liveInteractions<Result>(
           signal,
           rest,
         );
+        if (query?.view === "target" && "closedArea" in result && result.closedArea === query.id)
+          await mini?.close(query.id, actor, id);
         signal.throwIfAborted();
         return payload(result, ports.origin);
       }
@@ -857,7 +873,7 @@ export function liveInteractions<Result>(
       notice(
         "failed",
         post
-          ? "暂时无法核对本帖设置，请稍后使用 /游戏 开放状态 查询。"
+          ? "暂时无法核对本帖设置，请稍后使用 /游戏设置 开放状态 查询。"
           : card?.op === "sendInvite"
             ? "无法确认发送结果，请先核对当前位置。不会自动重发或改用私信。"
             : intent?.op === "admin"

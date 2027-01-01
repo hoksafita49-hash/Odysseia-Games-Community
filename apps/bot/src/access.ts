@@ -134,11 +134,21 @@ export function areaAllowed(areas: AreaRules, path: readonly string[]) {
         areas.forumIds?.includes(parent) === true))
   );
 }
+export function accessArea(areas: AreaRules, channelId: string, parentId?: string) {
+  const path = parentId ? [channelId, parentId] : [channelId];
+  return {
+    guildId: areas.guildId,
+    channelId,
+    ...(parentId ? { parentId } : {}),
+    excluded: path.some((id) => areas.excludedIds.includes(id)),
+    tableAllowed: areaAllowed(areas, path),
+  };
+}
 export function postMember(entry: AccessInput, requireRole: boolean) {
   return (
     allowsGuild(entry.guildId) &&
     isId(entry.channelId) &&
-    entry.channelType === 11 &&
+    (entry.channelType === 11 || entry.channelType === 12) &&
     visible(entry, entry.actorId, entry.proof) &&
     entry.proof?.ancestorIds.length === 1 &&
     ids(entry.roleIds) &&

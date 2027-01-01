@@ -44,7 +44,7 @@ it("新装保留两条面板命令，区域组五项必填字符串 id，列表�
   const f = await installed();
   const options = children(f.admin);
   expect(options.slice(0, 2)).toEqual(previous);
-  expect(options).toHaveLength(3);
+  expect(options.slice(3).map(row=>row.name)).toEqual(["开启","关闭","继承","单款设置","冷却设置","开放状态","删除面板","解散招募","昵称库","运行统计","重置战绩"]);
   const group = options[2];
   if (!group) throw Error();
   expect(group).toMatchObject({
@@ -113,7 +113,7 @@ it("精确旧版只更新原管理指令，启动不迁移，注册后重新读�
   ]);
   expect(f.rows[0]).toEqual(notice);
   expect(f.player).toEqual(player);
-  expect(children(f.admin)).toHaveLength(3);
+  expect(children(f.admin)).toHaveLength(14);
 });
 
 it("空默认字段不触发改写，重复同名或与公告共用 ID 则停止", async () => {
@@ -124,7 +124,7 @@ it("空默认字段不触发改写，重复同名或与公告共用 ID 则停止
       name_localizations: null,
       description_localizations: null,
     });
-    if (option.type === 1) option.options = [];
+    if (option.type === 1 && option.options===undefined) option.options = [];
   }
   await f.run(true);
   f.rows.push({ ...f.admin, id: "330" });

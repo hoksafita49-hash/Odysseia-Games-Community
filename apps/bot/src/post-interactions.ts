@@ -14,7 +14,7 @@ export function postInteractions(
   store: ReturnType<typeof areaStore>,
 ): NonNullable<BotPorts<unknown>["postArea"]> {
   return async (entry, action, signal, rest) => {
-    const invalid = notice("invalid", "请在当前服务器的论坛帖子内使用。");
+    const invalid = notice("invalid", "请在当前服务器的论坛帖子或普通子区内使用。");
     const { channelId, guildId, parentId } = entry;
     if (!parentId) return invalid;
     let parent: unknown;
@@ -34,7 +34,7 @@ export function postInteractions(
     if (
       !record(target) ||
       target.id !== channelId ||
-      target.type !== 11 ||
+      target.type !== entry.channelType ||
       target.guild_id !== guildId ||
       target.parent_id !== parentId ||
       signal.aborted
@@ -43,12 +43,13 @@ export function postInteractions(
     parent ??= await rest("GET", `/channels/${parentId}`);
     signal.throwIfAborted();
     const area = describeArea(guildId, channelId, target, parent);
-    if (area.kind === "thread" && action === "denied") return;
-    if (area.kind !== "post") return invalid;
+    if (area.kind !== "post" && area.kind !== "thread") return invalid;
     const eligible = postMember(entry, true);
     if (action !== "status" && !eligible) return notice("denied", "请先取得本服玩家身份组。");
     if ((action === "open" || action === "close") && target.owner_id !== entry.actorId)
-      return notice("denied", "只有当前帖主可以自助修改本帖的游戏设置。");
+      return notice("denied", "只有当前帖主或子区创建者可以自助修改这里的游戏设置。");
+    if (action !== "close" && !store.tableAllowed.categoryOpen(channelId, parentId))
+      return notice("denied", "本区网页桌游暂不可用，请联系管理组核对开放状态。");
     const result = await store.post(
       entry,
       action === "denied" ? "status" : action,
@@ -62,11 +63,15 @@ export function postInteractions(
     const managed = rule === "allow" || forced;
     const reason = locked
       ? source === "parent"
-        ? "管理组已排除整个论坛"
+        ? area.kind === "thread"
+          ? "管理组已排除父频道"
+          : "管理组已排除整个论坛"
         : "管理组已排除本帖"
       : allowed
         ? forced
-          ? "管理组全论坛开启"
+          ? area.kind === "thread"
+            ? "继承父频道授权"
+            : "管理组全论坛开启"
           : rule === "owner"
             ? "帖主自助开启"
             : "管理组直接授权"
@@ -78,11 +83,12 @@ export function postInteractions(
           ? "已禁止新组局。进行中的对局仍可继续、重连和结算。"
           : owner && eligible
             ? "你可以直接开启本帖游戏。"
-            : "请联系帖主使用 /游戏 自助开启。"
+            : "请联系帖主或子区创建者使用 /游戏设置 开启，类别选网页桌游。"
         : managed
-          ? "由管理组控制，帖主不能自行关闭。使用 /游戏 面板 开始组局。"
-          : "使用 /游戏 面板 开始组局。帖主可用 /游戏 自助关闭。";
+          ? "由管理组控制，帖主不能自行关闭。使用 /桌游 面板 开始组局。"
+          : "使用 /桌游 面板 开始组局。帖主或子区创建者可用 /游戏设置 关闭，类别选网页桌游。";
     return {
+      ...(action === "close" && !allowed ? { closedArea: channelId } : {}),
       embeds: [
         {
           title: allowed ? "本帖游戏已开启" : "本帖游戏已关闭",

@@ -19,6 +19,7 @@ import {
   directRule,
 } from "./area-directory.js";
 import { isId } from "./config.js";
+import {tablePolicy} from "./mystery/access-file.js";
 
 export type AreaAction = Exclude<AreaOperation, "read">;
 type Entry = Omit<AccessInput, "areas">;
@@ -225,11 +226,13 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       !["open", "close", "status"].includes(action) ||
       !area.parentId ||
       entry.guildId !== guildId ||
-      area.kind !== "post" ||
+      (area.kind !== "post" && area.kind !== "thread") ||
       area.parentId !== entry.parentId ||
       !postMember(entry, action !== "status") ||
       !target ||
       typeof target !== "object" ||
+      !("type" in target) ||
+      target.type !== entry.channelType ||
       !("owner_id" in target) ||
       !isId(target.owner_id)
     )
@@ -243,8 +246,10 @@ export function areaStore(directory: string, applicationId: string, guildId: str
     return {
       ...areaStatus(rules, area, "read", changed),
       owner,
-      forced: rules.forumIds?.includes(area.parentId) === true,
+      forced:
+        rules.forumIds?.includes(area.parentId) === true ||
+        (area.kind === "thread" && directRule(rules, area.parentId) === "allow"),
     };
   }
-  return { read, authorize: check, update, manage, allowed, post, classifyText };
+  return { read, authorize: check, update, manage, allowed, post, classifyText, tableAllowed:tablePolicy(directory,allowed,guildId) };
 }

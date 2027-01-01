@@ -66,12 +66,15 @@ function fixture() {
       region,
     ],
   };
-  const rows = [game, admin];
+  const rows:Record<string,unknown>[] = [game, admin];
   const rest = vi.fn<Rest>(async (method, url, body) => {
     if (method === "GET" && url === path) return structuredClone(rows);
+    if(method==="POST"&&record(body)&&(body.name==="神秘小游戏"||body.name==="游戏设置")){
+      const mini={...parent,...body,id:body.name==="游戏设置"?"33":"32"};rows.push(mini);return structuredClone(mini);
+    }
     const row = rows.find((r) => url === `${path}/${r.id}`);
     if (!row || method !== "PATCH" || !record(body)) throw Error("禁止额外写入");
-    expect(Object.keys(body)).toEqual(["options"]);
+    expect(Object.keys(body)).toEqual(row.name==="游戏"?["name","options"]:["options"]);
     return structuredClone(Object.assign(row, body));
   });
   return {
@@ -117,20 +120,21 @@ it.each(["两条旧版", "仅玩家旧版", "仅管理旧版"])(
       else Object.assign(f.admin, admin);
       f.rest.mockClear();
     }
-    expect(await f.run()).toEqual(ids);
+    const next=new Map([["桌游","30"],["游戏管理","31"],["神秘小游戏","32"],["游戏设置","33"]]);
+    expect(await f.run()).toEqual(which==="两条旧版"?ids:which==="仅玩家旧版"?new Map([...ids,["神秘小游戏","32"],["游戏设置","33"]]):next);
     expect(f.rest.mock.calls).toEqual([["GET", path]]);
     f.rest.mockClear();
-    expect(await f.run(true)).toEqual(ids);
+    expect(await f.run(true)).toEqual(next);
     const changed = which === "两条旧版" ? ["30", "31"] : [which === "仅玩家旧版" ? "30" : "31"];
     expect(f.rest.mock.calls.map(([method, url]) => [method, url])).toEqual([
       ["GET", path],
       ...changed.map((id) => ["PATCH", `${path}/${id}`]),
+      ...(which==="两条旧版"?[["POST",path],["POST",path]]:[]),
       ["GET", path],
     ]);
     expect(f.game.options.slice(0, 6)).toEqual(game.options);
-    expect(f.game.options.slice(6)).toEqual(
-      actions.map(([name]) => sub(name, expect.stringContaining("当前论坛帖"))),
-    );
+    expect(f.game.options).toEqual(game.options);
+    expect(f.game.name).toBe("桌游");
     expect(f.admin.options[2]).toMatchObject({
       options: [
         ...f.region.options,
@@ -138,7 +142,7 @@ it.each(["两条旧版", "仅玩家旧版", "仅管理旧版"])(
       ],
     });
     f.rest.mockClear();
-    expect(await f.run(true)).toEqual(ids);
+    expect(await f.run(true)).toEqual(next);
     expect(f.rest.mock.calls).toEqual([["GET", path]]);
   },
 );
@@ -171,6 +175,6 @@ it("写入回执正确但回读仍为任一旧结构则停止，不能用启动�
       return result;
     });
     await expect(f.run(true)).rejects.toMatchObject({ code: "BOT_CONFIG" });
-    expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "PATCH", "GET"]);
+    expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "PATCH", "POST","POST","GET"]);
   }
 });

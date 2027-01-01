@@ -94,9 +94,18 @@ export function areaInteractions(
           "invalid",
           "请核对本服文字频道、论坛、子区或帖子的 ID，并确认机器人可查看该位置。",
         );
-      return areaFeedback(
-        await store.manage(request, query.action, query.id, found.target, found.parent),
+      const status = await store.manage(
+        request,
+        query.action,
+        query.id,
+        found.target,
+        found.parent,
       );
+      const result = areaFeedback(status);
+      // 只有成功核实且写入的目标才可触发队列清理。回执额外字段不发送给 Discord。
+      if (query.action === "exclude" || query.action === "remove")
+        return { ...result, closedArea: found.area.id };
+      return result;
     }
     const [rules, guild] = await Promise.all([
       store.read(),

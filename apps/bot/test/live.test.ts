@@ -73,7 +73,7 @@ function command(id: string, name = "发布面板", admin = true) {
       id: admin ? "81" : "80",
       guild_id: guild,
       type: 1,
-      name: admin ? "游戏管理" : "游戏",
+      name: admin ? "游戏管理" : "桌游",
       options: [{ type: 1, name }],
     },
   };
@@ -135,7 +135,7 @@ function fixture() {
     privateLink: (result) => result.link,
   };
   const calls: { path: string; method: string; body: unknown; auth: boolean }[] = [];
-  const commands: Record<string, unknown>[] = [{ id: "82", type: 1, name: "公告" }];
+  const commands: Record<string, unknown>[] = [{ id: "89", type: 1, name: "公告" }];
   const reads = new Map<string, unknown>([
     ["/channels/30/permissions/member/52", { permissions: "1024" }],
     ["/channels/30/permissions/member/53", { permissions: "1024" }],
@@ -196,7 +196,7 @@ function fixture() {
       ports,
       discordRest("synthetic", transport, stop.signal),
       new Map([
-        ["游戏", "80"],
+        ["桌游", "80"],
         ["游戏管理", "81"],
       ]),
       stop.signal,
@@ -234,8 +234,8 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
   expect(f.calls.map((c) => c.method)).toEqual(["GET"]);
   await bot.register();
   const original = f.commands[0];
-  expect(f.commands.map((c) => c.name)).toEqual(["公告", "游戏", "游戏管理"]);
-  expect(JSON.stringify(f.commands)).not.toMatch(/签到|排行榜|金币|个人中心/);
+  expect(f.commands.map((c) => c.name)).toEqual(["公告", "桌游", "游戏管理","神秘小游戏","游戏设置"]);
+  expect(JSON.stringify(f.commands.slice(0,3))).not.toMatch(/签到|排行榜|金币|个人中心/);
   await bot.register();
   const [playerCmd, admin] = f.commands.slice(1);
   if (!playerCmd || !admin) throw Error();
@@ -246,6 +246,8 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
     "GET",
     "POST",
     "POST",
+    "POST",
+    "POST",
     "GET",
     "GET",
     "PATCH",
@@ -254,8 +256,8 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
   playerCmd.description = "旧版";
   admin.options = [{ name: "公告", type: 1 }];
   await expect(bot.register()).rejects.toThrow("冲突");
-  expect(f.calls.slice(7).map((c) => c.method)).toEqual(["GET"]);
-  expect(original).toEqual({ id: "82", type: 1, name: "公告" });
+  expect(f.calls.slice(9).map((c) => c.method)).toEqual(["GET"]);
+  expect(original).toEqual({ id: "89", type: 1, name: "公告" });
   expect(
     f.calls.every((c) => c.auth && c.path.startsWith("/applications/10/guilds/20/commands")),
   ).toBe(true);
@@ -593,7 +595,7 @@ it("Gateway 零特权、心跳、按最后序号恢复并接收回放，旧连�
   expect(requests.map((r) => r.interactionId)).toEqual(["500", "502"]);
   expect(
     calls.filter((c) => c.method === "POST" && c.path.startsWith("/applications/")),
-  ).toHaveLength(2);
+  ).toHaveLength(4);
   await bot.stop();
   expect(bot.status()).toEqual({ state: "stopped", failures: 0 });
   expect(vi.getTimerCount()).toBe(0);

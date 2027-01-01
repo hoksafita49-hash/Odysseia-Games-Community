@@ -14,7 +14,15 @@ export class BotConfigurationError extends Declined {
   readonly code = "BOT_CONFIG";
 }
 
-// 仅开放本服基本资料和单个成员的只读路径，禁止列表及成员变更。所有变更只尝试一次。
+// 普通 REST 调用仍无成员写权限。小游戏结算入口仅能指定一个成员的昵称或限时禁言。
+const adjustments = new WeakSet<object>();
+export function applyGameEffect(rest:Rest,guild:string,user:string,value:string|null|Date){
+ if(!isId(guild)||!isId(user)||(typeof value==="string"&&(!value.trim()||[...value].length>32)))throw Error("无效的游戏效果");
+ const body=value instanceof Date?{communication_disabled_until:value.toISOString()}:{nick:value};
+ adjustments.add(body);
+ return rest("PATCH","/guilds/"+guild+"/members/"+user,body);
+}
+
 export function discordRest(token: string, send: typeof fetch, stop: AbortSignal) {
   const blocked = new Map<string, number>();
   return async (
@@ -64,7 +72,7 @@ export function discordRest(token: string, send: typeof fetch, stop: AbortSignal
       throw Error("只允许清理已绑定的消息。");
     if (
       !scope ||
-      (!webhook && !guildRead && !direct && scope !== "channels" && scope !== "applications")
+      (!webhook && !guildRead && !(method==="PATCH" && scope==="guilds" && record(body) && adjustments.delete(body)) && !direct && scope !== "channels" && scope !== "applications")
     ) {
       throw Error("Discord 路径不受支持。");
     }

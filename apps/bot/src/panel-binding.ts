@@ -132,10 +132,52 @@ export function panelBinding(
     await rename(pending, binding);
     return "原面板已删除，已在这里重新发布。";
   }
-  // 常驻绑定永不在这里清除。临时消息已确认不存在后才释放对应位置。
+  // 仅删除本应用在该频道登记的常驻面板。并发补发与删除共用独占位。
+  async function remove(channel: string): Promise<string> {
+    if (temporary || !isId(channel)) throw unknown();
+    const id = await read(channel);
+    if (!id) return "本区没有已绑定的桌游面板。";
+    const pending = `${file(channel)}.replacing`;
+    const lock = await open(pending, "wx", 0o600);
+    try {
+      const path = `/channels/${channel}/messages/${id}`;
+      if ((await read(channel)) !== id) throw unknown();
+      try {
+        const message = await rest("GET", path);
+        if (
+          verify(message, channel) !== id ||
+          !record(message) ||
+          message.webhook_id ||
+          (message.guild_id !== undefined && message.guild_id !== guild) ||
+          !Array.isArray(message.components) ||
+          !message.components.some(
+            (row) =>
+              record(row) &&
+              row.type === 1 &&
+              Array.isArray(row.components) &&
+              row.components.some(
+                (item) => record(item) && item.type === 3 && item.custom_id === "og:1:game",
+              ),
+          )
+        )
+          throw unknown();
+        if ((await read(channel)) !== id) throw unknown();
+        await rest("DELETE", path);
+      } catch (error) {
+        if (!(error instanceof MessageNotFound)) throw error;
+      }
+      if ((await read(channel)) !== id) throw unknown();
+      await unlink(file(channel));
+      return "已移除本区桌游面板。";
+    } finally {
+      await lock.close();
+      await unlink(pending);
+    }
+  }
+  // 临时消息已确认不存在后才释放对应位置。
   async function releaseTemporary(channel: string, id: string) {
     if (!temporary || !isId(channel) || !isId(id) || (await read(channel)) !== id) throw unknown();
     await unlink(file(channel));
   }
-  return { read, publish, refresh, releaseTemporary };
+  return { read, publish, refresh, remove, releaseTemporary };
 }
