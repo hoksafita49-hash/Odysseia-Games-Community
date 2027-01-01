@@ -13,13 +13,12 @@ const unit = new URL(
 );
 const key = Symbol.for("odysseia.linux.game.fixture");
 const service = "odysseia-production";
-const home = "/home/game-runner";
+let username, home, serviceUser;
 const names = ["clientSecret", "sessionSecret", "postgresPassword", "redisPassword"];
 let calls, abort, changed;
 const port = 3061;
 const runtime = { getuid: () => 1001 };
 const listeners = new Map();
-const release = `${home}/odysseia/production/releases/candidate/apps/server/production-linux.mjs`;
 async function launch(...args) {
   runtime.argv = ["node", "apps/server/production-linux.mjs", ...args];
   runtime.env = { CREDENTIALS_DIRECTORY: "synthetic", PORT: "3051", NODE_ENV: "development" };
@@ -45,8 +44,10 @@ globalThis[key] = {
     calls.push(["隔离", text]);
   },
   script: () =>
-    changed === "其他目录" ? `${home}/odysseia/other/apps/server/production-linux.mjs` : release,
-  userInfo: () => ({ username: changed === "用户" ? "other" : "game-runner", homedir: home }),
+    changed === "其他目录"
+      ? `${home}/odysseia/other/apps/server/production-linux.mjs`
+      : `${home}/odysseia/production/releases/candidate/apps/server/production-linux.mjs`,
+  userInfo: () => ({ username: changed === "用户" ? "other" : username, homedir: home }),
   realpathSync(path) {
     assert.equal(path, `${home}/odysseia/production/current/apps/server/production-linux.mjs`);
     return changed === "版本" ? "other" : globalThis[key].script();
@@ -60,6 +61,11 @@ globalThis[key] = {
     calls.push(name);
     await task(
       (field) => {
+        if (field === "serviceUser") {
+          if (serviceUser instanceof Error) throw serviceUser;
+          if (serviceUser === undefined) throw Object.assign(Error(), { code: "ENOENT" });
+          return serviceUser;
+        }
         calls.push(field);
         assert.ok(names.includes(field));
         return field;
@@ -152,6 +158,9 @@ beforeEach(() => {
   abort = new AbortController();
   calls = [];
   changed = undefined;
+  username = "game-runner";
+  home = "/home/game-runner";
+  serviceUser = undefined;
 });
 
 test("正式入口拒绝所有命令行参数，未读取凭据", async () => {
@@ -165,6 +174,45 @@ test("正式入口拒绝所有命令行参数，未读取凭据", async () => {
 test("正式用户和 current 必须与当前入口一致，不接受其他目录", async () => {
   for (changed of ["用户", "版本", "其他目录"]) {
     calls.length = 0;
+    assert.equal(await launch(), 1);
+    assert.deepEqual(calls, [service, "FAILED\n"]);
+  }
+});
+
+test("受保护的服务账号必须与系统账号、主目录及当前版本一致", async () => {
+  username = "table-runner";
+  home = "/home/table-runner";
+  for (serviceUser of [undefined, "other", "table-runner "]) {
+    calls.length = 0;
+    assert.equal(await launch(), 1);
+    assert.deepEqual(calls, [service, "FAILED\n"]);
+  }
+  serviceUser = username;
+  for ([home, changed] of [
+    ["/srv/table-runner", undefined],
+    ["/home/table-runner", "版本"],
+    ["/home/table-runner", "其他目录"],
+  ]) {
+    calls.length = 0;
+    assert.equal(await launch(), 1);
+    assert.deepEqual(calls, [service, "FAILED\n"]);
+  }
+  calls.length = 0;
+  changed = undefined;
+  assert.equal(await launch(), 0);
+  assert.ok(calls.includes("READY\n"));
+});
+
+test("账号配置不匹配或读取失败不得回退，拒绝无效账号", async () => {
+  for (serviceUser of ["other", Object.assign(Error(), { code: "EACCES" })]) {
+    calls.length = 0;
+    assert.equal(await launch(), 1);
+    assert.deepEqual(calls, [service, "FAILED\n"]);
+  }
+  for (username of ["root", "../other", "bad name", "a".repeat(33)]) {
+    calls.length = 0;
+    home = `/home/${username}`;
+    serviceUser = username;
     assert.equal(await launch(), 1);
     assert.deepEqual(calls, [service, "FAILED\n"]);
   }
