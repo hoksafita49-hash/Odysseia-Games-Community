@@ -9,18 +9,22 @@ export const site = deployment()?.origin ?? "https://games.example.invalid";
 export const callback = site + webPaths.callback;
 const host = "127.0.0.1";
 const port = 3061;
+type ProductionCatalog = "six" | "seven";
 type Binding = Required<
   Pick<Services, "auth" | "rooms" | "invitations" | "entryStore" | "discord">
 > & {
+  catalog: ProductionCatalog;
   sessionChecks: Services["sessionChecks"];
   services: Services;
   adapter: WebAuthBridge;
 };
 const active = new WeakMap<Config, Binding>();
 // 只有通过代码准入的宿主才会暂存此冻结对象。复制配置字段不能取得正式库。
-const productionSetup = new WeakSet<Config>();
+const productionSetup = new WeakMap<Config, ProductionCatalog>();
 export function consumeProductionSetup(config: Config) {
-  return productionSetup.delete(config);
+  const catalog = productionSetup.get(config);
+  productionSetup.delete(config);
+  return catalog;
 }
 
 export function verifyCommunity(
@@ -32,7 +36,7 @@ export function verifyCommunity(
   return (
     !!binding &&
     binding.services === services &&
-    services.catalog === "six" &&
+    services.catalog === binding.catalog &&
     binding.entryStore === services.entryStore &&
     binding.auth === services.auth &&
     binding.rooms === services.rooms &&
@@ -49,6 +53,10 @@ const fields = ["clientSecret", "sessionSecret", "postgresPassword", "redisPassw
 
 // 凭据与授权分离。启动器不能选择服务器、登录来源、游戏目录或存储目标。
 export function prepareSixFriends(...args: [input: Record<string, unknown>]) {
+  return prepareFriends("six", args);
+}
+
+function prepareFriends(catalog: ProductionCatalog, args: [input: Record<string, unknown>]) {
   const [input] = args;
   if (
     args.length !== 1 ||
@@ -111,24 +119,25 @@ export function prepareSixFriends(...args: [input: Record<string, unknown>]) {
     });
     const { createCommunityOAuth } = await import("@odysseia/auth");
     const { connectServices } = await import("./services.js");
-    const { buildSixServer } = await import("./four.js");
+    const { buildSixServer, buildProductionSevenServer } = await import("./four.js");
     const { friendEntry } = await import("./friend-entry.js");
     const { listenDiscord } = await import("./discord-socket.js");
     const { webAreaPort } = await import("./web-area-port.js");
-    productionSetup.add(config);
-    const services = connectServices(config, "six");
+    productionSetup.set(config, catalog);
+    const services = connectServices(config, catalog);
     try {
       const { auth, rooms, invitations, entryStore, sessionChecks } = services;
       if (
-        services.catalog !== "six" ||
+        services.catalog !== catalog ||
         !auth ||
         !rooms ||
         !invitations ||
         !entryStore ||
         services.discord
       )
-        throw Error("正式六款存储或入口配置不符");
+        throw Error("正式存储或入口目录不符");
       const entry = friendEntry({
+        catalog,
         store: entryStore,
         origin: site,
         guildId,
@@ -149,6 +158,7 @@ export function prepareSixFriends(...args: [input: Record<string, unknown>]) {
         config: { clientId, redirectUri: callback, appOrigin: site, policyVersion, rules },
       });
       active.set(config, {
+        catalog,
         services,
         adapter,
         auth,
@@ -158,7 +168,8 @@ export function prepareSixFriends(...args: [input: Record<string, unknown>]) {
         sessionChecks,
         discord,
       });
-      const { app } = await buildSixServer(config, services, adapter);
+      const build = catalog === "seven" ? buildProductionSevenServer : buildSixServer;
+      const { app } = await build(config, services, adapter);
       return { app, host, port };
     } catch (error) {
       await services.close();
@@ -170,13 +181,22 @@ export function prepareSixFriends(...args: [input: Record<string, unknown>]) {
 }
 
 // stopIngress 必须先停止并排空外层转发，失败时仍回收应用但拒绝确认正常停机。
-export async function startSixFriends(
-  ...args: [secrets: Record<string, unknown>, stopIngress: () => Promise<void>]
-) {
+type Startup = [secrets: Record<string, unknown>, stopIngress: () => Promise<void>];
+
+export function startSixFriends(...args: Startup) {
+  return start("six", args);
+}
+
+// 只给配套 008 发行入口。请求、凭据和环境变量均不能改变目录。
+export function startSevenFriends(...args: Startup) {
+  return start("seven", args);
+}
+
+async function start(catalog: ProductionCatalog, args: Startup) {
   const [secrets, stopIngress] = args;
   if (args.length !== 2 || typeof stopIngress !== "function")
     throw Error("正式服只允许注入受保护凭据和停流回调");
-  const prepare = prepareSixFriends(secrets);
+  const prepare = prepareFriends(catalog, [secrets]);
   const { app } = await prepare().catch(() => {
     throw Error("正式装配失败，请核对专库与认证");
   });

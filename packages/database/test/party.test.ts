@@ -7,6 +7,7 @@ import {
   checkFenghuoBase,
   checkFenghuoSchema,
   checkPartySchema,
+  checkProductionSevenSchema,
   fenghuoDbConfig,
   migrateFenghuo,
   migrateFenghuoBase,
@@ -199,6 +200,8 @@ it("008 只可从完整 007 显式升级，重跑只读，原四款和六款入�
 });
 
 it("008 仅替换 007 的物理边界，不改旧迁移及其他约束", () => {
+  const productionSql = readFileSync(new URL(`../fenghuo/${nextName}`, import.meta.url), "utf8");
+  expect(productionSql.replaceAll("\r\n", "\n")).toBe(nextSql);
   expect(digest).toBe("925d2f3be60114eba2876c57076af1a0d563d2c4482d48d79038ac85a9b49095");
   expect(
     nextSql
@@ -270,6 +273,7 @@ it("正式连接不能用临时迁移，临时连接也不能通过正式装配"
   expect(prod.calls).not.toContain(sql);
   expect(prod.calls).not.toContain(nextSql);
   const temp = await base(true);
+  await expect(checkProductionSevenSchema(temp.db)).rejects.toThrow("环境不匹配");
   await expect(migrateParty(temp.db)).rejects.toThrow("环境不匹配");
   await expect(checkPartySchema(temp.db)).rejects.toThrow("环境不匹配");
   expect(temp.calls).not.toContain(sql);
@@ -280,3 +284,40 @@ it("正式连接不能用临时迁移，临时连接也不能通过正式装配"
     database: "odysseia_fenghuo_test",
   });
 });
+
+it("正式七款只读检查拒绝 007，不增改登记；核准 008 后原六款入口仍拒绝", async () => {
+  const { db, calls, fault } = await base();
+  await migrateParty(db);
+  calls.length = 0;
+  await expect(checkProductionSevenSchema(db)).rejects.toThrow("尚未应用");
+  expect(calls.every((s) => s.startsWith("SELECT"))).toBe(true);
+  await checkPartySchema(db);
+  // 仅在模拟专库中执行迁移，再分别返回两种库身份。
+  fault.isolated = true;
+  await migrateFenghuo(db);
+  await expect(checkProductionSevenSchema(db)).rejects.toThrow("环境不匹配");
+  fault.isolated = false;
+  calls.length = 0;
+  await checkProductionSevenSchema(db);
+  await expect(checkPartySchema(db)).rejects.toThrow("历史迁移");
+  await expect(checkFenghuoSchema(db)).rejects.toThrow("环境不匹配");
+  expect(calls.every((s) => s.startsWith("SELECT"))).toBe(true);
+});
+
+it.each(["摘要", "夹带 006", "上界", "未验证", "唯一性"])(
+  "正式七款遇到 008 %s不符时只读拒绝",
+  async (why) => {
+    const { db, history, calls, fault, rules, seat } = await base(true);
+    await migrateFenghuoBase(db);
+    await migrateFenghuo(db);
+    fault.isolated = false;
+    if (why === "摘要") history.splice(6, 1, { name: nextName, digest });
+    if (why === "夹带 006") history.splice(5, 0, { name: "006_wallet.sql", digest });
+    if (why === "上界") seat.definition = "CHECK (((seat >= 0) AND (seat <= 8)))";
+    if (why === "未验证") seat.valid = false;
+    if (why === "唯一性") rules.pop();
+    calls.length = 0;
+    await expect(checkProductionSevenSchema(db)).rejects.toThrow();
+    expect(calls.every((s) => s.startsWith("SELECT"))).toBe(true);
+  },
+);

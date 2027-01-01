@@ -1,4 +1,4 @@
-// 正式六款入口。只接受当前发行目录、独立用户和服务运行器的受保护输入。
+// 默认六款。七款由独立入口固定选择。只接受当前发行目录、独立用户和服务运行器的受保护输入。
 import { channel } from "node:diagnostics_channel";
 import { realpathSync, writeFileSync, writeSync } from "node:fs";
 import { get } from "node:http";
@@ -56,7 +56,7 @@ async function probe(port, path, status, signal) {
   }
 }
 
-async function linuxGame(read, signal, stopped) {
+async function linuxGame(read, signal, stopped, seven) {
   const port = 3061;
   signal.throwIfAborted();
   // 登录失败只记固定阶段，所有外部文本、用户标识和请求数据均拒绝写入。
@@ -74,7 +74,8 @@ async function linuxGame(read, signal, stopped) {
       }
     }
   });
-  const { startSixFriends } = await import("./dist/community.js");
+  const community = await import("./dist/community.js");
+  const start = seven ? community.startSevenFriends : community.startSixFriends;
   const params = {
     clientSecret: read("clientSecret"),
     sessionSecret: read("sessionSecret"),
@@ -112,7 +113,7 @@ async function linuxGame(read, signal, stopped) {
   alarm.subscribe(isolated);
   let handle;
   try {
-    handle = await startSixFriends(params, stopIngress);
+    handle = await start(params, stopIngress);
     need(handle.host === host && handle.port === port);
     await probe(port, "/health", "ok", signal);
     await probe(port, "/ready", "ready", signal);
@@ -127,7 +128,7 @@ async function linuxGame(read, signal, stopped) {
   }
 }
 
-async function launch() {
+async function launch(seven) {
   if (process.argv.length !== 2) throw Error("正式入口不接受参数");
   await run("odysseia-production", async (read, signal, stopped) => {
     let serviceUser = "game-runner";
@@ -139,28 +140,38 @@ async function launch() {
     }
     const { username, homedir } = userInfo();
     const root = `${homedir}/odysseia/production`;
-    const script = fileURLToPath(import.meta.url);
+    const entry = seven ? "production-seven-linux.mjs" : "production-linux.mjs";
+    const script = fileURLToPath(new URL(entry, import.meta.url));
     if (
       !/^[a-z][a-z0-9_-]{0,31}$/.test(serviceUser) ||
       serviceUser === "root" ||
       username !== serviceUser ||
       homedir !== `/home/${serviceUser}` ||
       !script.startsWith(`${root}/releases/`) ||
-      realpathSync(`${root}/current/apps/server/production-linux.mjs`) !== script
+      realpathSync(`${root}/current/apps/server/${entry}`) !== script ||
+      (seven && realpathSync(process.argv[1]) !== script)
     )
       throw Error("正式服务账号或发行目录不符");
     // 服务端会再次校验同一核心策略、独立来源、专库和私有通道。
-    await linuxGame(read, signal, stopped);
+    await linuxGame(read, signal, stopped, seven);
   });
 }
 
-export async function production() {
+export function production() {
+  return serve(false);
+}
+
+export function productionSeven() {
+  return serve(true);
+}
+
+async function serve(seven) {
   process.exitCode = 1;
   // 在加载核心授权表前清空宿主输入，保留运行器要核对的 systemd 目录。
   const directory = process.env.CREDENTIALS_DIRECTORY;
   process.env = directory ? { CREDENTIALS_DIRECTORY: directory } : {};
   try {
-    await launch();
+    await launch(seven);
   } catch {
     process.exitCode = 1;
     writeSync(1, "FAILED\n");

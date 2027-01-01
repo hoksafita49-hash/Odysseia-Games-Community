@@ -6,6 +6,7 @@ import { createFriendCards, type FriendResult, friendGames, privateInvitation } 
 import { isId } from "./config.js";
 import { record } from "./discord-rest.js";
 import type { BotPorts, CardRequest, GameRequest } from "./live-types.js";
+import { fenghuo } from "./lobby.js";
 import { postInteractions } from "./post-interactions.js";
 import { discordSocket, privatePolicy } from "./private-policy.js";
 
@@ -66,13 +67,21 @@ function panelBanner() {
 
 // 菜单仅显示 Bot 和当前房间服务都支持的游戏。
 export function friendPorts(): BotPorts<FriendResult> {
+  return roomPorts(friendGames);
+}
+
+export function sevenFriendPorts(): BotPorts<FriendResult> {
+  return roomPorts(Object.freeze([...friendGames, ...fenghuo]));
+}
+
+function roomPorts(released: typeof friendGames): BotPorts<FriendResult> {
   const { guildId, applicationId, origin, panelDirectory, areas, entryRevision } = privatePolicy();
   const socketPath = discordSocket();
   const callRoom = (input: RoomInput, signal: AbortSignal) => {
     if (input.guildId !== guildId || !allowsGuild(guildId))
       throw Error("房间请求与当前服务器不符。");
     return requestRoom(socketPath, input, signal).then((result) => {
-      if (result.game && !friendGames.includes(result.game)) throw Error("当前游戏尚未开放。");
+      if (result.game && !released.includes(result.game)) throw Error("当前游戏尚未开放。");
       return result;
     });
   };
@@ -86,7 +95,7 @@ export function friendPorts(): BotPorts<FriendResult> {
     ...(banner ? { banner } : {}),
     allowsGuild,
     origin,
-    ...createFriendCards(friendGames, origin),
+    ...createFriendCards(released, origin),
     authorize: areas.authorize,
     classifyText: areas.classifyText,
     postArea: postInteractions(areas),

@@ -114,3 +114,29 @@ test("七款只加载公开图鉴和 101 张原画，旧入口不解析新图", 
     allowed(inspect("C:\\game\\apps\\web\\src\\fenghuo\\art\\S01.webp?url"));
   }
 });
+
+test("七款发行入口拒绝合成环境，试玩和正式构建互不覆盖", () => {
+  const prior = process.env.NODE_ENV;
+  try {
+    assert.equal(webCatalog(["--seven-live"]), "seven-live");
+    assert.throws(() => webCatalog(["--seven-live", "--seven"]));
+    process.env.NODE_ENV = "test";
+    assert.throws(() => fourWeb("seven-live"), /测试环境/);
+    process.env.NODE_ENV = "production";
+    const trial = fourWeb("seven");
+    const live = fourWeb("seven-live");
+    const flag = "import.meta.env.ODYSSEIA_LOOPBACK";
+    assert.equal(trial.define[flag], JSON.stringify("yes"));
+    assert.equal(live.define[flag], JSON.stringify("no"));
+    assert.equal(trial.build.outDir, ".cache/seven-client/dist");
+    assert.equal(live.build.outDir, ".cache/seven-live-client/dist");
+    assert.equal(live.envDir, false);
+    assert.equal(live.publicDir, false);
+    const page = live.plugins[0].transformIndexHtml.handler(html);
+    assert.equal(page.split("/src/seven-main.ts").length, 2);
+    assert.throws(() => live.plugins[0].transform("", "games/fenghuo-sanguo/dist/deck.js"));
+  } finally {
+    if (prior === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prior;
+  }
+});

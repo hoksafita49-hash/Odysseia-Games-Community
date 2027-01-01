@@ -36,7 +36,7 @@ export interface Services {
   check(): Promise<void>;
   close(): Promise<void>;
 }
-// 七款只给临时专库控制器。旧启动器、同形对象和外部身份配置均不能切换目录。
+// 七款测试凭据只给临时专库控制器。旧启动器、同形对象和外部身份配置均不能切换目录。
 const temporary = new WeakSet<Config>();
 export function assertTemporary() {
   if (
@@ -91,21 +91,21 @@ export function connectServices(
   config: Config,
   catalog: NonNullable<Services["catalog"]> = "four",
 ): Services {
-  if (catalog === "seven") {
+  const production = consumeProductionSetup(config);
+  if (!production && catalog === "seven") {
     assertTemporary();
     if (!temporary.delete(config)) throw Error("七款必须使用一次性的临时专库配置");
   } else if (
     temporary.has(config) ||
-    !["four", "six"].includes(catalog) ||
+    !["four", "six", "seven"].includes(catalog) ||
     config.database.database === "odysseia_fenghuo_test" ||
     config.database.port === 55571 ||
     config.redis.port === 56571
   )
     throw Error("玩法目录与本机专库不匹配");
-  const production = consumeProductionSetup(config);
   if (
     (production &&
-      (catalog !== "six" ||
+      (catalog !== production ||
         config.mode !== "community" ||
         config.port !== 3061 ||
         config.database.host !== "127.0.0.1" ||
@@ -153,7 +153,10 @@ export function connectServices(
     } finally {
       clearTimeout(deadline);
     }
-    if (catalog === "seven") {
+    if (production === "seven") {
+      const { checkProductionSevenSchema } = await import("@odysseia/database/party");
+      await checkProductionSevenSchema(db);
+    } else if (catalog === "seven") {
       const { checkFenghuoSchema } = await import("@odysseia/database/party");
       await checkFenghuoSchema(db);
     } else if (catalog === "six") {

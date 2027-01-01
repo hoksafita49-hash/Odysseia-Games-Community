@@ -343,7 +343,12 @@ export function registerWeb(
       });
       if (!validAuthorize(authorizationUrl, config)) return reject(reply, "AUTH_UNAVAILABLE");
       reply.clearCookie("od_notice", flags);
-      if (services.catalog === "seven") {
+      if (
+        services.catalog === "seven" &&
+        config.mode === "test" &&
+        config.oauth.mode === "isolated" &&
+        bridge.kind === "fixture"
+      ) {
         // 临时测试宿主在进程内完成回调。任何浏览器都不应被引到真实授权站点。
         const local = new URL(config.oauth.redirectUri);
         local.searchParams.set("state", new URL(authorizationUrl).searchParams.get("state") ?? "");

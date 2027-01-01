@@ -12,6 +12,7 @@ from builder import build, command, settings
 from gate import Denied, digest
 from publish import current, poll
 from rehearsal import AFTER, BEFORE, IMAGE, ORIGIN, TREE, Fixture, Lab, simulate_build, tar
+from source import SEVEN_SCHEMA
 
 
 class RehearsalTests(unittest.TestCase):
@@ -97,11 +98,25 @@ class RehearsalTests(unittest.TestCase):
 
     def test_database_and_lock_pins(self):
         for path in ("packages/database/migrations/008_unknown.sql",
+                     "packages/database/fenghuo/009_unknown.SQL",
+                     "packages/database/fenghuo/008_private_seat.sql",
                      "packages/database/party/007_private_seat.sql", "pnpm-lock.yaml"):
             with self.subTest(path=path):
                 self.f.tree(TREE, {"main.ts": b"run(2)", path: b"changed"})
                 self.assertEqual(self.run_once(), "rejected")
                 self.assertEqual(self.host.events, [])
+
+    def test_six_still_requires_complete_source(self):
+        self.f.inputs.pop("packages/database/fenghuo/008_private_seat.sql")
+        self.f.tree(TREE, {"main.ts": b"run(2)"})
+        self.assertEqual(self.run_once(), "rejected")
+        self.assertEqual(self.host.events, [])
+
+    def test_seven_source_does_not_allow_live_008_on_six(self):
+        self.host.schema_hash = SEVEN_SCHEMA
+        self.assertEqual(self.run_once(), "rejected")
+        self.assertEqual(self.host.events, ["health"])
+        self.assertEqual(self.history()[-1][0], "preflight")
 
     def test_invalid_live_schema_or_private_config(self):
         schema = self.host.schema_hash

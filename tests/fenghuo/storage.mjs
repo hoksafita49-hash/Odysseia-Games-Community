@@ -107,7 +107,7 @@ async function main() {
   const mode = process.argv[2];
   assert(
     process.argv.length === 2 ||
-      (process.argv.length === 3 && ["--db-only", "--rollback"].includes(mode)),
+      (process.argv.length === 3 && ["--db-only", "--rollback", "--transition"].includes(mode)),
   );
   const dbOnly = Boolean(mode);
   const compose = readFileSync(
@@ -170,11 +170,12 @@ CREATE DATABASE odysseia_fenghuo_test OWNER odysseia;
 SHOW server_version_num;\n`,
   );
   assert.match(pgVersion, /^18\d{4}$/);
-  if (mode === "--rollback") {
+  if (mode === "--rollback" || mode === "--transition") {
+    const script = mode === "--rollback" ? "rollback" : "seat-transition";
     // 两份归档都只写本次容器的内存盘。分别还原到空库，逐字节对照有序结构及数据导出。
     for (const version of ["007", "008"]) {
       stage = version === "007" ? "准备六款带数据基线" : "拒绝不兼容回退、降级并再升级";
-      const report = JSON.parse(child(["tests/fenghuo/rollback.mjs", version], `${pg}\n`));
+      const report = JSON.parse(child([`tests/fenghuo/${script}.mjs`, version], `${pg}\n`));
       assert.equal(report.version, version);
       stage = `临时库 ${version} 备份与还原核对`;
       docker([

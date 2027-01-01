@@ -81,7 +81,7 @@ type Migration = ReturnType<typeof migration>;
 let fenghuo: Migration | undefined;
 function fenghuoMigration() {
   if (!fenghuo) {
-    const file = migration("../../tests/fenghuo/migrations", "008_private_seat.sql");
+    const file = migration("fenghuo", "008_private_seat.sql");
     if (file.digest !== "cca9b2960de38421e77e5892c0ccb4308667753f8a5399ab6b69d82bdc6a3d63")
       throw Error("烽火三国席位迁移文件摘要不匹配");
     fenghuo = file;
@@ -196,6 +196,12 @@ export const {
   check: checkPartySchema,
   upgrade: migrateParty,
 } = storage(production);
+
+// 正式七款仍复用原连接。只读核验完整 008，禁止在业务进程里升级或降级。
+export async function checkProductionSevenSchema(...args: [pool: Reader]) {
+  if (args.length !== 1) throw Error("正式七款只接收连接");
+  await checkSchema(args[0], production, fenghuoMigration());
+}
 
 // 仅供临时合成测试；即使误给正式连接，读写前也会拒绝。
 export const {

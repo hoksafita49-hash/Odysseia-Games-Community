@@ -6,9 +6,11 @@ import re
 from gate import digest, oid, require
 
 
-# 与六款打包器一致。升级依赖或修改迁移需另行核准并演练。
+# 六款运行库仍锁定 007。源码包含七款完整迁移，不能据此自动切换运行库。
 LOCK = "68f7b2c383b42c030886f7c508a7de678ff9c8cc0ccea86d24285cdfc7362377"
 SCHEMA = "b341f2c83ca5fc86dbd9ff550f73d6452ec3ac8bd46efd02af14a0c2074619ca"
+SEVEN_SCHEMA = "41793085d190d9477e568889ace290eeeb9a7e332ded84d8974bbce844a78613"
+SEAT_008 = "packages/database/fenghuo/008_private_seat.sql"
 NOTICES = {
     "LICENSE": "LICENSE",
     "docs/licenses/server.txt": "docs/licenses/server.txt",
@@ -67,6 +69,10 @@ def runtime_changed(before, after, read):
     return False
 
 
+def migration_digest(rows):
+    return digest(json.dumps(sorted(rows), separators=(",", ":")).encode())
+
+
 def review(get, previous, ticket):
     compare = get(f"/compare/{oid(previous)}...{ticket.sha}?per_page=1")
     require(compare["base_commit"]["sha"] == previous and compare["status"] == "ahead"
@@ -79,11 +85,11 @@ def review(get, previous, ticket):
         return False
     lock = "pnpm-lock.yaml"
     require(digest(blob(get, after[lock][1])) == LOCK, "依赖待核准")
-    migrations = sorted((name, digest(blob(get, key)))
-                        for name, (_, key) in after.items()
-                        if name.startswith("packages/database/") and name.endswith(".sql"))
-    require(digest(json.dumps(migrations, separators=(",", ":")).encode()) == SCHEMA,
-            "迁移待核准")
+    migrations = [(name, digest(blob(get, key))) for name, (_, key) in after.items()
+                  if name.startswith("packages/database/") and name.lower().endswith(".sql")]
+    require(migration_digest(migrations) == SEVEN_SCHEMA, "完整迁移清单待核准")
+    require(migration_digest(row for row in migrations if row[0] != SEAT_008) == SCHEMA,
+            "六款迁移待核准")
     # 摘要来自受控端读取的精确提交，不采信构建包自报的许可内容。
     notices = {}
     for name, path in NOTICES.items():

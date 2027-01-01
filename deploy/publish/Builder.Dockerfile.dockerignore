@@ -7,3 +7,4 @@
 !deploy/community/vps/
 !deploy/community/vps/production/
 !deploy/community/vps/production/release.py
+!deploy/community/vps/production/release_seven.py

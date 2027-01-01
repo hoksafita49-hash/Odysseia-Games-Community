@@ -1,6 +1,6 @@
 import type { WebAuthBridge } from "@odysseia/core/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import { startSixFriends, verifyCommunity } from "../src/community.js";
+import { startSevenFriends, startSixFriends, verifyCommunity } from "../src/community.js";
 import type { Config } from "../src/config.js";
 import { connectServices, type Services } from "../src/services.js";
 
@@ -15,6 +15,8 @@ const f = vi.hoisted(() => {
     oauth: vi.fn(),
     listen: vi.fn(),
     schema: vi.fn(),
+    seven: vi.fn(),
+    catalog: "six" as "six" | "seven",
     entry: vi.fn(),
     rooms: vi.fn(),
     wrongDb: false,
@@ -36,6 +38,7 @@ vi.mock("@odysseia/database/rooms", () => ({ roomJournal: f.rooms }));
 vi.mock("@odysseia/database/party", async (load) => ({
   ...(await load<typeof import("@odysseia/database/party")>()),
   checkPartySchema: f.schema,
+  checkProductionSevenSchema: f.seven,
 }));
 vi.mock("@redis/client", () => ({ createClient: f.client }));
 vi.mock("../src/friend-entry.js", () => ({ friendEntry: f.entry }));
@@ -45,7 +48,8 @@ vi.mock("../src/web-area-port.js", () => ({ webAreaPort: web }));
 vi.mock("../src/index.js", () => ({
   buildServer(config: Config, services: Services, adapter: WebAuthBridge) {
     expect(verifyCommunity(config, services, adapter)).toBe(true);
-    expect(services.catalog).toBe("six");
+    expect(services.catalog).toBe(f.catalog);
+    expect(() => connectServices(config, "seven")).toThrow("临时");
     expect(services).not.toHaveProperty("environment");
     expect(() => connectServices(config, "six")).toThrow("存储");
     f.services.push(services);
@@ -82,6 +86,7 @@ beforeEach(() => {
   f.services.length = 0;
   f.redis.clear();
   f.wrongDb = false;
+  f.catalog = "six";
   f.policy.mockImplementation(policy);
   f.socket.mockReturnValue("合成进程通道");
   f.entry.mockReturnValue({});
@@ -222,4 +227,41 @@ it("正式六款使用唯一代码授权、固定回调和存储，保留已签�
   } finally {
     await handle.stop();
   }
+});
+
+it("七款独立装配只读核验 008，沿用相同授权、回调和存储", async () => {
+  f.catalog = "seven";
+  const handle = await startSevenFriends(secrets, stop);
+  try {
+    const db = f.pool.mock.results[0]?.value;
+    const { origin, rules, guildId } = policy();
+    expect(f.seven).toHaveBeenCalledWith(db);
+    expect(f.schema).not.toHaveBeenCalled();
+    expect(f.rooms).toHaveBeenCalledWith(db, "seven");
+    expect(f.pool.mock.calls[0]?.[0]).toMatchObject({
+      database: "odysseia_production",
+      port: 55581,
+    });
+    expect(f.entry).toHaveBeenCalledWith(
+      expect.objectContaining({ catalog: "seven", guildId, origin }),
+    );
+    expect(f.oauth.mock.calls[0]?.[0].config).toMatchObject({
+      appOrigin: origin,
+      redirectUri: `${origin}/api/v1/auth/discord/callback`,
+      rules,
+    });
+    expect(f.listen).toHaveBeenCalledWith({ host: "127.0.0.1", port: 3061 });
+  } finally {
+    await handle.stop();
+  }
+});
+
+it("七款拒绝在输入中选择目录，未完成 008 时不启动服务", async () => {
+  await expect(startSevenFriends({ ...secrets, catalog: "seven" }, stop)).rejects.toThrow();
+  expect(f.pool).not.toHaveBeenCalled();
+  f.seven.mockRejectedValueOnce(Error("缺少 008"));
+  await expect(startSevenFriends(secrets, stop)).rejects.toThrow("装配失败");
+  expect(f.seven).toHaveBeenCalledOnce();
+  expect(f.schema).not.toHaveBeenCalled();
+  expect(f.listen).not.toHaveBeenCalled();
 });

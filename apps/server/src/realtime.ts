@@ -114,7 +114,7 @@ export function mountRooms<S>(
   free?: FreeFactory,
 ) {
   const boundFour = !!free && consumeFourBinding(free, config, services, adapter);
-  if (services.catalog === "seven" && !boundFour) throw Error("七款仅允许绑定的隔离测试服务");
+  if (services.catalog === "seven" && !boundFour) throw Error("七款仅允许已绑定的专用宿主");
   if (free && !boundFour) {
     if (
       provided ||

@@ -68,7 +68,15 @@ function verify(
 ) {
   if (catalog !== (services.catalog ?? "four")) throw Error("玩法目录与存储版本不匹配");
   if (catalog === "seven") {
-    if (!temporary?.()) throw Error("七款服务与隔离身份绑定不符");
+    if (temporary) {
+      if (!temporary()) throw Error("七款服务与隔离身份绑定不符");
+    } else if (
+      config.mode !== "community" ||
+      config.oauth.mode !== "discord-production" ||
+      !verifyCommunity(config, services, adapter)
+    ) {
+      throw Error("七款服务与正式身份绑定不符");
+    }
     return;
   }
   const six = catalog === "six";
@@ -115,6 +123,11 @@ export function buildFourServer(...args: Inputs) {
 
 export function buildSixServer(...args: Inputs) {
   return build("six", args);
+}
+
+// 正式 008 宿主不依赖任何测试控制器。
+export function buildProductionSevenServer(...args: Inputs) {
+  return build("seven", args);
 }
 
 // 仅允许 seven.ts 内部持有的临时绑定。旧服启动无须加载测试模块或新引擎。
