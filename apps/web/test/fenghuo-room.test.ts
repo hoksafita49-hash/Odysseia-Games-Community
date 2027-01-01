@@ -13,6 +13,7 @@ import { useChoices } from "../src/fenghuo/choices.js";
 import FenghuoCatalog from "../src/fenghuo/FenghuoCatalog.vue";
 import FenghuoResult from "../src/fenghuo/FenghuoResult.vue";
 import FenghuoTable from "../src/fenghuo/FenghuoTable.vue";
+import { playerActions } from "../src/fenghuo/frame.js";
 import {
   changeFree,
   createFree,
@@ -219,9 +220,41 @@ it.each([5, 8] as const)(
     let state = engine.init({ gameId, ruleVersion: fenghuoVersion, seats: size }, context).state;
     const stages = new Set<string>();
     let sawDead = false;
+    let restoredCounter = false;
     for (let i = 0; i < 1100 && !engine.finish(state); i++) {
       const views = seats.slice(0, size).map((seat) => engine.project(state, seat));
-      const v = need(views.find((frame) => frame.self?.actions.length));
+      const v = views.find((frame) => playerActions(frame).length);
+      if (!v) {
+        const timer = need(engine.timer(state));
+        for (const frame of views) {
+          expect(frame.stage).toBe("counter");
+          expect(frame.deadline).toBe(timer.deadline);
+          const options = frame.self?.actions ?? [];
+          if (!options.length) continue;
+          expect(options.map((o) => o.type)).toEqual(["pass"]);
+          const quiet = playing(frame, context.now);
+          expect(
+            playFree(quiet, 7, {
+              game: quiet.game,
+              gameId,
+              expectedVersion: quiet.stateVersion,
+              action: { type: "pass", key: need(options[0]).key, cards: [], targets: [] },
+            }),
+          ).toBeNull();
+        }
+        if (!restoredCounter) {
+          state = engine.restore(JSON.parse(JSON.stringify(engine.snapshot(state))));
+          expect(engine.timer(state)).toEqual(timer);
+          expect(seats.slice(0, size).map((seat) => engine.project(state, seat))).toEqual(views);
+          restoredCounter = true;
+        }
+        context.now = timer.deadline - 1;
+        expect(engine.timeout(state, timer, context)).toBeNull();
+        context.now++;
+        state = need(engine.timeout(state, timer, context)).state;
+        expect(engine.timeout(state, timer, context)).toBeNull();
+        continue;
+      }
       const room = playing(v, context.now);
       const self = need(v.self);
       stages.add(v.stage);
@@ -286,6 +319,7 @@ it.each([5, 8] as const)(
     for (const stage of ["lord", "choose", "play", "respond", "discard", "rescue"])
       expect(stages.has(stage)).toBe(true);
     expect(sawDead).toBe(true);
+    expect(restoredCounter).toBe(true);
     const result = need(engine.finish(state));
     const finished = {
       ...base(size),

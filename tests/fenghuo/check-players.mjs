@@ -44,6 +44,20 @@ test("只按本人投影确认有序目标或观星，错席和无动作禁止�
   assert.equal(choose(frame, 3), null);
   assert.equal(choose({ view: { self: null } }, 3), null);
 });
+test("补席遇到只能放弃的反制等待服务端收窗，其他可选应答仍照常处理", () => {
+  const pass = { type: "pass", key: "pass", ids: [], minCards: 0, targets: [], minTargets: 0 };
+  const skip = { type: "pass", key: "pass", cards: [], targets: [] };
+  for (const seats of [5, 8]) {
+    const self = { seat: 1, actions: [pass] };
+    const frame = { view: { seats, stage: "counter", self } };
+    assert.equal(choose(frame, 1), null);
+    self.actions = [{ ...pass, type: "respond", key: "无懈", ids: ["甲"], minCards: 1 }, pass];
+    assert.deepEqual(choose(frame, 1), skip);
+    self.actions = [pass];
+    frame.view.stage = "respond";
+    assert.deepEqual(choose(frame, 1), skip);
+  }
+});
 test("补席只接受本机临时服务、独立合成身份及两个身份桌型", async () => {
   const origin = "http://127.0.0.1:5173";
   const guest = {
@@ -135,7 +149,9 @@ for (const [game, n, mode] of [
       let first,
         finished = false,
         steps = 0;
-      const deadline = Date.now() + 150000;
+      let deadline = Date.now() + 150000;
+      const hardLimit = deadline + 720000;
+      let counterVersion;
       let room = await command({ type: "sync" });
       owner.on("room:state", (update) => {
         room = update;
@@ -156,6 +172,11 @@ for (const [game, n, mode] of [
           if (gameId !== first) {
             assert.ok(finished);
             break;
+          }
+          // 未自动代答的反制需要等房间走钟，同窗补帧不重复计时。
+          if (room.frame.view.stage === "counter" && room.stateVersion !== counterVersion) {
+            counterVersion = room.stateVersion;
+            deadline = Math.min(hardLimit, deadline + 5000);
           }
           const action = choose(room.frame, room.self);
           if (action) {

@@ -39,6 +39,8 @@ const {
   audience,
   spectator,
   actions,
+  waitingCounter,
+  prompt,
   modes,
   quick,
   stop,
@@ -122,6 +124,7 @@ const activeTrick = computed(
     props.view.table.at(-1)?.artId === props.view.face,
 );
 const active = computed(() => {
+  if (waitingCounter.value) return "等待结算";
   if (props.view.actor === null) return actions.value.length ? "轮到你了" : phase.value;
   return props.view.actor === mine.value?.seat
     ? "轮到你了"
@@ -190,7 +193,7 @@ const label = computed(() => {
 const tipText = computed(() => {
   if (option.value?.type === "skill" && option.value.face) return option.value.label;
   if (tip.value) return faces.get(tip.value.artId)?.summary;
-  return props.view.logs.at(-1) ?? props.view.prompt;
+  return props.view.logs.at(-1) ?? prompt.value;
 });
 const visibleOptions = computed(() =>
   filterOptions(modes.value, cards.value.length ? buttons.value : modes.value),
@@ -317,7 +320,7 @@ watch(gestureKey, () => {
        <div class="fh-flow">
         <b v-if="heading&&tip">{{heading}}</b>
         <span v-if="view.actor!==mine?.seat||!mine">{{active}}</span>
-        <span v-else-if="view.stage!=='play'">{{view.prompt}}</span>
+        <span v-else-if="view.stage!=='play'">{{prompt}}</span>
        </div>
       </template>
      </section>
@@ -325,7 +328,7 @@ watch(gestureKey, () => {
      <section :key="gestureKey" class="fh-commands" aria-label="当前操作">
       <p role="status" :title="instruction">{{instruction}}</p>
       <div class="fh-command-line">
-       <div class="fh-clock" :class="{'fh-urgent':secondsLeft!==null&&secondsLeft<=5}">
+       <div class="fh-clock" :class="{'fh-urgent':!waitingCounter&&secondsLeft!==null&&secondsLeft<=5}">
         <time v-if="secondsLeft!==null" :aria-label="`剩余${secondsLeft}秒`">{{secondsLeft}}</time>
         <span>{{phase}}</span>
        </div>
@@ -388,15 +391,15 @@ watch(gestureKey, () => {
    </section>
    <div class="fh-rotate">
     <Emblem icon="turn"/>
-    <h2>请横屏继续游戏</h2><p>{{phase}} · {{active}}</p><p>{{view.prompt}}</p>
+    <h2>请横屏继续游戏</h2><p>{{phase}} · {{active}}</p><p>{{prompt}}</p>
     <time v-if="secondsLeft!==null">{{secondsLeft}} 秒</time>
-    <p>倒计时继续，转回横屏即可操作。</p>
+    <p>{{waitingCounter?'倒计时结束后自动继续。':'倒计时继续，转回横屏即可操作。'}}</p>
     <button type="button" @click="panel='catalog'">规则与图鉴</button>
     <slot name="back"/>
    </div>
   </div>
-  <FenghuoCatalog v-if="matched&&panel==='catalog'" :seconds="secondsLeft" :prompt="view.prompt" @close="close"/>
-  <FenghuoSheet v-else-if="matched&&panel" :key="panel" class="fh-reference" :seconds="secondsLeft" :prompt="view.prompt" :label="sheetName()" @close="close">
+  <FenghuoCatalog v-if="matched&&panel==='catalog'" :seconds="secondsLeft" :prompt="prompt" @close="close"/>
+  <FenghuoSheet v-else-if="matched&&panel" :key="panel" class="fh-reference" :seconds="secondsLeft" :prompt="prompt" :label="sheetName()" @close="close">
    <FenghuoDetails v-if="panel==='inspect'" v-bind="details" large/>
    <div v-else-if="panel==='logs'" class="fh-logs">
     <p v-for="(line,i) in view.logs.toReversed()" :key="i">{{line}}</p>

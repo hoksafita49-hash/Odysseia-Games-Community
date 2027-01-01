@@ -1,3 +1,4 @@
+import { playerActions } from "../fenghuo/frame.js";
 import type { FreeRoom } from "../free-room.js";
 
 // 只向抽屉传本人可操作的阶段。同一阶段同步、走钟或有人上线都不打断玩家重开的聊天。
@@ -34,7 +35,7 @@ export function turnWindow(room: FreeRoom): string | null {
     }
     case "fh5":
     case "fh8":
-      return frame.view.self?.seat === self && frame.view.self.actions.length
+      return frame.view.self?.seat === self && playerActions(frame.view).length
         ? frame.view.stage
         : null;
     case "fog": {

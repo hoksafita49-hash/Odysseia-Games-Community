@@ -70,7 +70,7 @@ function priorityInput(room: FreeRoom) {
       return f.view.actor === room.self && f.view.stage !== "turn";
     case "fh5":
     case "fh8":
-      return !!f.view.self?.actions.length && f.view.stage !== "play";
+      return f.view.stage !== "play" && turnWindow(room) !== null;
     case "fog":
       return f.view.game.actor === room.self && f.view.game.phase === "cut";
     case "d1":

@@ -1,6 +1,6 @@
 import type { FenghuoAction, FenghuoOption, FenghuoView } from "@odysseia/fenghuo-sanguo/protocol";
 import { computed, ref, watch } from "vue";
-import { complete, includesAll } from "./frame.js";
+import { complete, includesAll, playerActions } from "./frame.js";
 import { faceName, type PlayingCard, pip, suits, title } from "./guide.js";
 
 export { complete };
@@ -67,7 +67,11 @@ export function useChoices(props: TableProps, act: (a: FenghuoAction, reject: ()
     JSON.stringify([props.view.gameId, props.viewerSeat, mine.value?.seat, props.view.seats]),
   );
   const spectator = computed(() => !mine.value && props.viewerSeat == null);
-  const actions = computed(() => mine.value?.actions ?? []);
+  const actions = computed(() => playerActions(props.view));
+  const waitingCounter = computed(() => props.view.stage === "counter" && !actions.value.length);
+  const prompt = computed(() =>
+    waitingCounter.value ? "等待反制结算，无需操作" : props.view.prompt,
+  );
   const modes = computed(() =>
     actions.value.filter((o) => o.type !== "pass" && o.type !== "end" && o.type !== "choose"),
   );
@@ -350,6 +354,7 @@ export function useChoices(props: TableProps, act: (a: FenghuoAction, reject: ()
     if (pending.value) return "已提交，等待确认";
     if (expired.value) return "时间已到，等待同步";
     if (props.busy || (player.value?.offline && mine.value)) return "正在同步牌桌";
+    if (waitingCounter.value) return prompt.value;
     if (note.value) return note.value;
     if (cards.value.length && !o) return "这张牌有多种用途，请选择操作";
     if (o?.type === "order")
@@ -398,6 +403,8 @@ export function useChoices(props: TableProps, act: (a: FenghuoAction, reject: ()
     audience,
     spectator,
     actions,
+    waitingCounter,
+    prompt,
     modes,
     quick,
     stop,

@@ -21,6 +21,7 @@ export function choose(frame, seat) {
     return null;
   const actions = mine.actions;
   const pass = actions.find((o) => o.type === "pass");
+  if (view.stage === "counter" && actions.length === 1 && pass) return null;
   const help =
     view.stage === "rescue" &&
     (view.target === seat || (view.target === view.lord && mine.role === "R02"));

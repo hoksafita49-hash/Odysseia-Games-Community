@@ -23,6 +23,7 @@ const stats = {
   links: 0,
   frames: 0,
   actions: 0,
+  quietCounters: 0,
   errors: [],
   stages: {},
   shots: [],
@@ -145,10 +146,9 @@ async function draft(c) {
   await tap(c, p.locator(".fh-candidate"));
   await tap(c, p.locator(".fh-lock"));
 }
-async function pick(c, r) {
+async function pick(c, r, a) {
   const { p } = c;
   const v = r.frame.view;
-  const a = choose(r.frame, r.self);
   const o = v.self.actions.find((z) => z.key === a.key);
   if (["lord", "choose"].includes(v.stage)) return draft(c);
   const stop = p.locator(".fh-stop:enabled");
@@ -191,7 +191,9 @@ async function pick(c, r) {
 }
 let clients = [];
 async function battle() {
-  const end = Date.now() + 720000;
+  let end = Date.now() + 720000;
+  const hardLimit = end + 720000;
+  let counterVersion = -1;
   let last = Date.now();
   while (Date.now() < end) {
     assert.equal(stats.errors.length, 0);
@@ -203,10 +205,27 @@ async function battle() {
       if (r?.phase !== "playing") continue;
       const v = r.frame?.view;
       if (!v?.self?.actions.length) continue;
+      // 每个公共反制窗口只追加一次自然走钟时间，不随人数或同窗补帧累加。
+      if (v.stage === "counter" && r.stateVersion > counterVersion) {
+        counterVersion = r.stateVersion;
+        end = Math.min(hardLimit, end + 5000);
+      }
       const key = [r.gameId, r.stateVersion, v.baseVersion, v.stage].join("/");
       if (key === c.last) continue;
-      found = true;
       c.last = key;
+      const action = choose(r.frame, r.self);
+      if (!action) {
+        // 新目标也是进度。未换窗仍按原来的停滞时限检查。
+        assert.equal(v.stage, "counter");
+        assert.deepEqual(
+          v.self.actions.map((o) => o.type),
+          ["pass"],
+        );
+        stats.quietCounters++;
+        last = Date.now();
+        continue;
+      }
+      found = true;
       const label = v.stage;
       stats.stages[label] = (stats.stages[label] ?? 0) + 1;
       if (label !== "lord" && label !== "choose") {
@@ -227,7 +246,7 @@ async function battle() {
         if (stats.dead) await shot(p, "fallen");
       }
       try {
-        await pick(c, r);
+        await pick(c, r, action);
       } catch (err) {
         console.log(
           "step",

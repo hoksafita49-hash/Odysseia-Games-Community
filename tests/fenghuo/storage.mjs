@@ -104,10 +104,12 @@ function child(args, input) {
 }
 async function main() {
   assert.equal(process.env.NODE_ENV, "test");
+  const mode = process.argv[2];
   assert(
-    process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === "--db-only"),
+    process.argv.length === 2 ||
+      (process.argv.length === 3 && ["--db-only", "--rollback"].includes(mode)),
   );
-  const dbOnly = process.argv[2] === "--db-only";
+  const dbOnly = Boolean(mode);
   const compose = readFileSync(
     new URL("../../deploy/selfhost/compose.yaml", import.meta.url),
     "utf8",
@@ -168,6 +170,34 @@ CREATE DATABASE odysseia_fenghuo_test OWNER odysseia;
 SHOW server_version_num;\n`,
   );
   assert.match(pgVersion, /^18\d{4}$/);
+  if (mode === "--rollback") {
+    // 两份归档都只写本次容器的内存盘。分别还原到空库，逐字节对照有序结构及数据导出。
+    for (const version of ["007", "008"]) {
+      stage = version === "007" ? "准备六款带数据基线" : "拒绝不兼容回退、降级并再升级";
+      const report = JSON.parse(child(["tests/fenghuo/rollback.mjs", version], `${pg}\n`));
+      assert.equal(report.version, version);
+      stage = `临时库 ${version} 备份与还原核对`;
+      docker([
+        "exec",
+        db,
+        "/bin/sh",
+        "-ec",
+        `umask 077
+export PGHOST=/tmp PGPORT=55571 PGUSER=postgres
+source=odysseia_fenghuo_test
+target=restore_${version}
+pg_dump -Fc -f /tmp/$target.dump "$source"
+createdb -O odysseia "$target"
+pg_restore --single-transaction --exit-on-error -d "$target" /tmp/$target.dump
+for name in "$source" "$target"; do
+  pg_dump --restrict-key=${randomBytes(24).toString("hex")} -f /tmp/$name.sql "$name"
+done
+cmp /tmp/$source.sql /tmp/$target.sql`,
+      ]);
+      console.log(JSON.stringify({ ...report, pgVersion, restored: true }));
+    }
+    return;
+  }
   stage = "核对 005、007、008 与五人八人房间恢复";
   const report = JSON.parse(child(["packages/database/test/fenghuo-storage.mjs"], `${pg}\n`));
   assert.deepEqual(report, {

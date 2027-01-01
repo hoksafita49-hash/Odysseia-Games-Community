@@ -22,6 +22,14 @@ export type FenghuoIntent = {
   action: FenghuoAction;
 };
 
+// 反制窗对全桌等长。仅放弃时本席静候服务端收窗，不代答，不据手牌猜测资格。
+export function playerActions(view: FenghuoView) {
+  const actions = view.self?.actions ?? [];
+  return view.stage === "counter" && actions.length === 1 && actions[0]?.type === "pass"
+    ? []
+    : actions;
+}
+
 function exact(item: object, fields: string, extra = "") {
   const keys = fields.split(" ");
   return (
@@ -245,7 +253,7 @@ export function complete(o: FenghuoOption, cards: string[], targets: number[], s
 export function allowedAction(f: FenghuoFrame, a: FenghuoAction) {
   const self = f.view.self;
   if (!self || f.seats[self.seat]?.offline || f.clock.now >= f.clock.deadline || !a) return false;
-  const option = self.actions.find((o) => o.key === a.key && o.type === a.type);
+  const option = playerActions(f.view).find((o) => o.key === a.key && o.type === a.type);
   return (
     !!option &&
     exact(a, a.type === "order" ? "type key cards targets split" : "type key cards targets") &&

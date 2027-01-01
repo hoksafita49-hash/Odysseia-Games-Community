@@ -17,10 +17,12 @@ function need<T>(value: T | null | undefined) {
   if (value == null) throw new Error("缺少测试样本");
   return value;
 }
-const render = (view: FenghuoView, viewerSeat: number | null = view.self?.seat ?? null) =>
-  renderToString(
-    createSSRApp(() => h(FenghuoTable, { view, viewerSeat, busy: false, seconds: 18 })),
-  );
+const render = (
+  view: FenghuoView,
+  viewerSeat: number | null = view.self?.seat ?? null,
+  seconds = 18,
+) =>
+  renderToString(createSSRApp(() => h(FenghuoTable, { view, viewerSeat, busy: false, seconds })));
 function interact(view: FenghuoView = mockView(5)) {
   const props = shallowReactive<TableProps>({
     view,
@@ -42,6 +44,44 @@ function withActions(...options: FenghuoOption[]) {
   return v;
 }
 describe("烽火三国 · 授权动作", () => {
+  it.each([5, 8] as const)("%i 人反制仅剩放弃时安静等待，后续真选择仍由本人确认", async (size) => {
+    const view = mockView(size);
+    view.stage = "counter";
+    view.actor = null;
+    view.prompt = "可用无懈可击抵消。";
+    const me = need(view.self);
+    const pass = mockOption("pass", "放弃");
+    me.actions = [pass];
+    const ui = interact(view);
+    ui.props.seconds = 5;
+    const quiet = await render(view, me.seat, 5);
+    expect(quiet).toContain("无需操作");
+    expect(quiet).toContain("剩余5秒");
+    expect(quiet).not.toMatch(/轮到你了|fh-stop|fh-urgent|可用无懈可击/);
+    ui.send(true);
+    ui.props.view = structuredClone(view);
+    ui.props.seconds = 1;
+    ui.send(true);
+    expect(ui.writes).toEqual([]);
+    expect(me.actions).toEqual([pass]);
+    const respond = mockOption("respond", "无懈可击", { ids: ["e"], minCards: 1, maxCards: 1 });
+    const live = { ...view, baseVersion: 12, self: { ...me, actions: [respond, pass] } };
+    ui.props.view = live;
+    expect(await render(live, me.seat, 1)).toContain("fh-urgent");
+    expect(ui.stop.value).toEqual(pass);
+    ui.pick("e");
+    ui.send();
+    ui.send(true);
+    expect(ui.writes).toEqual([{ type: "respond", key: respond.key, cards: ["e"], targets: [] }]);
+    ui.props.view = { ...live, self: { ...me, actions: [] } };
+    expect(ui.instruction.value).toContain("等待");
+    ui.props.view = { ...live, baseVersion: 13 };
+    ui.send(true);
+    expect(ui.writes[1]?.type).toBe("pass");
+    ui.props.view = { ...view, stage: "respond", baseVersion: 14 };
+    ui.send(true);
+    expect(ui.writes[2]?.type).toBe("pass");
+  });
   it.each([5, 8] as const)("%i人五谷丰登的反制、再反制和取牌都展示全部剩余明牌", async (size) => {
     const view = mockView(size);
     const pool = Array.from({ length: size }, (_, index) => ({
