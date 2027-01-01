@@ -116,6 +116,17 @@ python3 -I -B deploy/publish/dry_run.py --packet "$APPROVED_INPUT" \
 
 [单机 Compose](../deploy/selfhost/compose.yaml) 是独立的自托管方式。它使用镜像和独立的维护记录。不要把它的 `upgrade`、`up` 或 `rollback` 直接接到此处的站点适配，也不要让两套工具同时写一个服务。
 
+### Linux 游戏服务账号
+
+默认账号为 `game-runner`，无需额外配置。若现有站点使用其他专用账号，仅在 `odysseia-production.service` 的用户级覆盖配置中增加以下内容。
+
+```ini
+[Service]
+LoadCredential=serviceUser:%h/odysseia/production/config/serviceUser
+```
+
+凭据源文件由服务账号持有，权限设为 `0600`，只写一行实际用户名。使用小写字母开头，后续可含小写字母、数字、下划线和连字符，总长不超过 32 个字符，禁止使用 `root`。入口核对当前系统账号、`/home/用户名` 和 `current` 解析后的发行路径。此选项只适用于 Linux 游戏服务启动入口，配套运维工具和 Compose 部署仍按默认账号运行。
+
 ## 站点适配和故障处理
 
 [publish.py](../deploy/publish/publish.py) 要求本机只有一个受控发布者。使用发布者独占的本地目录，Linux 权限为 `0700`。首次接管前另行核准当前健康版本，将其完整 SHA 记录到 `CURRENT`，保留其版本目录和静态资源。不能用未知基线直接初始化。私有适配由站点维护者实现，所有调用均须设置超时。只有明确成功才返回 `True`。

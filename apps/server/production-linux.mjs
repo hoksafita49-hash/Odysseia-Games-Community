@@ -130,12 +130,21 @@ async function linuxGame(read, signal, stopped) {
 async function launch() {
   if (process.argv.length !== 2) throw Error("正式入口不接受参数");
   await run("odysseia-production", async (read, signal, stopped) => {
+    let serviceUser = "game-runner";
+    try {
+      serviceUser = read("serviceUser");
+    } catch (error) {
+      // 仅未提供可选凭据时沿用默认账号。权限或内容异常必须拒绝启动。
+      if (error?.code !== "ENOENT") throw error;
+    }
     const { username, homedir } = userInfo();
     const root = `${homedir}/odysseia/production`;
     const script = fileURLToPath(import.meta.url);
     if (
-      username !== "game-runner" ||
-      homedir !== "/home/game-runner" ||
+      !/^[a-z][a-z0-9_-]{0,31}$/.test(serviceUser) ||
+      serviceUser === "root" ||
+      username !== serviceUser ||
+      homedir !== `/home/${serviceUser}` ||
       !script.startsWith(`${root}/releases/`) ||
       realpathSync(`${root}/current/apps/server/production-linux.mjs`) !== script
     )
