@@ -1,7 +1,6 @@
 import { notice } from "./appearance.js";
 import { regionCommand } from "./area-interactions.js";
 import { areaAction } from "./area-panel.js";
-import { authorization } from "./config/authorization.js";
 import { isId } from "./config.js";
 import { deliverBatch, directArea, directInvite, directSwitch } from "./delivery.js";
 import { type Rest, record } from "./discord-rest.js";
@@ -12,7 +11,7 @@ import type { Authorization, BotPorts, ComponentData, Intent, Message } from "./
 import { decodeLobby, games, hasFenghuo, invitees, isFenghuo, matchesGame } from "./lobby.js";
 import { deferPrivate } from "./messages.js";
 import { parseMystery } from "./mystery/commands.js";
-import { mystery } from "./mystery/runtime.js";
+import { mystery, mysteryPolicy } from "./mystery/runtime.js";
 import { tableControls } from "./mystery/table.js";
 import { panelBinding } from "./panel-binding.js";
 import { postButton } from "./post-interactions.js";
@@ -210,8 +209,9 @@ export function liveInteractions<Result>(
   const guard = createReplayGuard();
   const panels = panelBinding(ports.panelDirectory, app, guild, rest, ports.banner);
   const offers = recruitment(ports, rest, stop, track);
+  const authorization = mysteryPolicy(guild);
   const mini =
-    ports.tableAreas && guild === authorization.guildId
+    ports.tableAreas && authorization
       ? mystery(
           ports.panelDirectory,
           app,

@@ -1,5 +1,5 @@
 import { accessArea } from "../access.js";
-import type { Authorization } from "../config/authorization.js";
+import { type Authorization, authorization } from "../config/authorization.js";
 import { isId } from "../config.js";
 import { type Rest, record } from "../discord-rest.js";
 import { currentRoles, interactionArea, memberProof } from "../proof.js";
@@ -39,6 +39,10 @@ function modalText(data: Record<string, unknown>) {
     : "";
 }
 
+// 两类游戏共用部署者的本服身份与角色配置。
+export function mysteryPolicy(guild: string) {
+  return guild === authorization.guildId ? authorization : undefined;
+}
 function createMystery(
   directory: string,
   app: string,
