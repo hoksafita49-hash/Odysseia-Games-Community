@@ -41,6 +41,8 @@ export async function refreshPublished(
     const path = `/channels/${channelId}`;
     const target = await rest("GET", path);
     if (!record(target) || target.guild_id !== guildId || target.id !== channelId) continue;
+    // 归档帖不可编辑。保留原绑定，不解档，继续处理其他仍然开放的面板。
+    if (record(target.thread_metadata) && target.thread_metadata.archived === true) continue;
     const parent =
       (target.type === 11 || target.type === 12) && isId(target.parent_id)
         ? await rest("GET", `/channels/${target.parent_id}`)
