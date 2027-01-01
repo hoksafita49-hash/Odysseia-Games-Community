@@ -49,7 +49,7 @@ function command(guild: string, id: string) {
     data: {
       type: 1,
       guild_id: guild,
-      name: "游戏",
+      name: "桌游",
       id: `${guild}1`,
       options: [{ type: 1, name: "我的房间" }],
     },
@@ -215,7 +215,9 @@ it("指令只注册到授权服务器，常驻进程只读核对", async () => {
   try {
     await bot.register();
     expect(f.calls).toEqual(
-      ["GET", "POST", "POST"].map((method) => `${method} /applications/10/guilds/21/commands`),
+      ["GET", "POST", "POST", "POST", "POST"].map(
+        (method) => `${method} /applications/10/guilds/21/commands`,
+      ),
     );
     expect(connectGateway).not.toHaveBeenCalled();
     f.calls.length = 0;

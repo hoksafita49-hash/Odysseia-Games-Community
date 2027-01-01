@@ -998,7 +998,7 @@ export function launchCollection(entries) {
         r.readyEpoch++;
         return;
       }
-      if (current.mayStart?.(r.source) === false) return fail("ROOM_UNAVAILABLE");
+      if (current.mayStart?.(r.source, c.game) === false) return fail("ROOM_UNAVAILABLE");
       // 提议和最后一次确认均以当前连接为准，不能把旧页面切到无法显示的游戏。
       if (current.canDisplay && r.members.some((m) => !current.canDisplay(m.id, c.game)))
         return fail("ROOM_UNAVAILABLE");
@@ -1209,7 +1209,8 @@ export function launchCollection(entries) {
           delete r.change;
           r.readyEpoch++;
         }
-        if (ready && current.mayStart?.(r.source) === false) return fail("ROOM_UNAVAILABLE");
+        if (ready && current.mayStart?.(r.source, route(r).game) === false)
+          return fail("ROOM_UNAVAILABLE");
         const confirmed = ready && r.members.every((m) => m === me || m.ready);
         // 末位必须在全员到场时提交，避免所有人都已确认却无人还能发起再开。
         if (confirmed && !r.members.every(onlineSeat)) return fail("ROOM_UNAVAILABLE");
@@ -1219,7 +1220,8 @@ export function launchCollection(entries) {
           const denial = await checkOne(id);
           const rejected = blocked(id, current) ?? denial;
           if (rejected) return rejected;
-          if (current.mayStart?.(r.source) === false) return fail("ROOM_UNAVAILABLE");
+          if (current.mayStart?.(r.source, route(r).game) === false)
+            return fail("ROOM_UNAVAILABLE");
           if (unanimous) {
             // 有人已离桌，余席都确认才回等待室补人。
             r.snapshot = r.gameId = null;
@@ -1262,7 +1264,7 @@ export function launchCollection(entries) {
             denied.size ||
             allEligible !== true ||
             reason !== undefined ||
-            current.mayStart?.(r.source) === false
+            current.mayStart?.(r.source, route(r).game) === false
           ) {
             // 只告诉旁席本轮未开局。具体原因和等待时间仅随确认人的回执返回。
             api.onStartPending?.(
@@ -2030,6 +2032,43 @@ export function launchCollection(entries) {
               (r, me) => manage(r, me, change),
               change.distinct,
             );
+          },
+          async releaseRecruitment(match) {
+            if (!viaDiscord || !started || closing) throw Error("房间尚未就绪");
+            let released = 0;
+            // 只处理招募中的公开或混合桌。私桌、已开局的桌及结算桌均不进入本次变更。
+            const eligible = (r) =>
+              r.source &&
+              r.listed &&
+              !r.gameId &&
+              !isolated.has(r.id) &&
+              match(r.source, route(r).game);
+            const candidates = [...rooms.values()].filter(eligible);
+            for (const room of candidates) {
+              const host = room.members.find((m) => m.seat === room.host);
+              if (!host) continue;
+              const done = await changeTeam(
+                host.id,
+                room.id,
+                "leave",
+                () => !closing,
+                (r, me) => {
+                  if (
+                    !eligible(r) ||
+                    me.seat !== r.host ||
+                    r.recruitVersion !== room.recruitVersion
+                  )
+                    return false;
+                  remove(
+                    r,
+                    r.members.map((m) => m.seat),
+                  );
+                  return true;
+                },
+              );
+              if (done) released++;
+            }
+            return released;
           },
           leave(id, teamId, disband, current, game) {
             return changeTeam(id, teamId, "leave", current, (r, me) => {

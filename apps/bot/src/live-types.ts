@@ -146,7 +146,13 @@ export type CardDecision<Result> =
 
 // 缺 game 的 create、缺 targetId 的 invite 只打开选择器。join 和 mine 始终以 actorId 为本人。
 // 以 interactionId 在服务端做幂等。邀请只在服务端绑定目标，禁止向邀请人返回受邀者链接。
-export type GameRequest = Entry & Intent & { interactionId: string; revision?: string | null };
+// 管理招募只能由已核准的管理入口调用，玩家组件不产生该意图。
+export type GameRequest = Entry &
+  Omit<Intent, "op"> & {
+    op: Intent["op"] | "dismissRecruitment" | "releaseClosed";
+    interactionId: string;
+    revision?: string | null;
+  };
 export type Message = Readonly<{
   content?: string;
   embeds?: readonly unknown[];
@@ -183,6 +189,7 @@ export type BotPorts<Result> = {
   privateLink: (result: Result) => string | undefined;
   origin: string;
   panelDirectory: string;
+  tableAreas?: ReturnType<typeof import("./area-store.js").areaStore>;
   // 仅用于持久招募卡复核原授权位置，不能替代玩家本人的资格核验。
   recruitAllowed?: (channelId: string, parentId?: string) => boolean;
   // 仅常驻 Linux 入口装配。复用此路由已核准的消息绑定和招募队列。

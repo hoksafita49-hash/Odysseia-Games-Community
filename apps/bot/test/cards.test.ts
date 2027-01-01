@@ -476,6 +476,23 @@ describe("首阶段装配", () => {
       }
     });
 
+    it("本区未开放与尚未装配分开说明，预览不能建房", () => {
+      const partial = { ...ok, games: ["x1", "d1", "m2"] as const, restricted: ["m1"] as const };
+      const home = cards.render({ op: "publish" }, partial);
+      const menu = controls(home)[0];
+      if (menu?.type !== 3) throw Error("缺少菜单");
+      expect(menu.options.find((item) => item.value === "preview:m1")?.label).toBe(
+        "大众麻将 · 本区未开放",
+      );
+      expect(menu.options.find((item) => item.value === "preview:fuse")?.label).toBe(
+        "炸弹猫 · 开发中",
+      );
+      const tip = cards.render(press(home, 3, "preview:m1"), partial);
+      expect(tip.embeds[0]?.title).toContain("本区未开放");
+      expect(tip.flags).toBe(64);
+      expect(controls(tip)).toMatchObject([{ label: "返回" }]);
+      expect(JSON.stringify(home)).not.toContain("大众麻将 · 开发中");
+    });
     it("按房间服务实际装配展示六款，开发中只看进度，斜杠创建只列可开桌项", () => {
       const partial = { ...ok, games: ["d1", "x1"] as const };
       const menu = controls(cards.render({ op: "publish" }, partial))[0];

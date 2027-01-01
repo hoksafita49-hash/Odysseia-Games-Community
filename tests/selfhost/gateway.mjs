@@ -21,7 +21,7 @@ globalThis.fetch = async (url, opts) => {
   const route = `https://discord.com/api/v10/applications/${app}/guilds/${server}/commands`;
   const commands = load();
   if (opts.method === "PATCH" && process.argv.includes("--register")) {
-    const command = commands.find((item) => item.name === "游戏" && url === route + "/" + item.id);
+    const command = commands.find((item) => item.name === "桌游" && url === route + "/" + item.id);
     const body = JSON.parse(opts.body);
     if (
       !command ||
@@ -35,7 +35,7 @@ globalThis.fetch = async (url, opts) => {
   }
   if (url !== route) throw Error();
   if (opts.method === "GET") return Response.json(commands);
-  if (opts.method !== "POST" || !process.argv.includes("--register") || commands.length >= 2)
+  if (opts.method !== "POST" || !process.argv.includes("--register") || commands.length >= 4)
     throw Error();
   const entry = {
     ...JSON.parse(opts.body),

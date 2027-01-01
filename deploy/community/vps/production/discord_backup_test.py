@@ -27,6 +27,13 @@ d = load('discord_backup')
 PANEL = f'{d.PREFIX}-123.panel'
 PENDING = PANEL + '.replacing'
 RULES = json.dumps(dict(applicationId=d.APP, guildId=d.GUILD, allowedIds=['123'], excludedIds=['456']))
+ACCESS = dict(areas={'123': dict(owner={'duel': True}, manager={'table': False},
+                                  minutes={'mystery': 0, 'pressure': 1440})},
+              cooldowns={'200:duel': 123456})
+MYSTERY = dict(version=1, app=d.APP, guild=d.GUILD, rooms={}, locks={},
+               book=dict(players={'200': {'duel': {'wins': 1}}}, receipts={'m:demo': True}),
+               names=['测试昵称'], garbage={},
+               audit=[], recent=[], nextCheck=0)
 
 
 class Archive(unittest.TestCase):
@@ -75,6 +82,76 @@ class Archive(unittest.TestCase):
 
     def cycle(self):
         return d.execute(self.b, self.aes, self.source, self.drills, ['cycle'])
+
+    def test_game_state_roundtrips_even_when_only_one_file_exists(self):
+        # 老版本没有这两个文件，首次使用其中一项也不要求另一项已存在。
+        for name, raw in (('game-access.json', ACCESS), ('mystery.json', MYSTERY)):
+            data = json.dumps(raw, ensure_ascii=False, separators=(',', ':'))
+            (self.source/name).write_bytes(data.encode())
+            (self.source/(name+'.pending')).write_text('pending', encoding='utf8')
+            code, digest = self.cycle()
+            (self.source/name).unlink()
+            recovered = d.drill(self.b, self.aes, '1001', code, digest, self.drills)
+            self.assertEqual(recovered, {d.AREAS: RULES, PANEL: '789\n', PENDING: '', name: data})
+            self.assertFalse((self.source/name).exists())
+        self.assertFalse(list(self.drills.iterdir()))
+
+    def test_game_state_rejects_wrong_identity_and_incomplete_data(self):
+        for data in (dict(MYSTERY, app='10003'), dict(MYSTERY, guild='10003'),
+                     dict(MYSTERY, version=True), dict(MYSTERY, book={}),
+                     dict(MYSTERY, names=[3]), dict(MYSTERY, rooms=[]),
+                     dict(MYSTERY, mutes=[]), dict(MYSTERY, mutes={'200': {'game': 'mute', 'segment': 0}}),
+                     dict(MYSTERY, book={'players': {'abc': {}}, 'receipts': {}}),
+                     dict(MYSTERY, book={'players': {}, 'receipts': {'m:demo': False}}),
+                     dict(MYSTERY, nextCheck=-1), dict(MYSTERY, obsolete={}),
+                     dict(MYSTERY, nextCheck=float('nan'))):
+            with self.assertRaises(ValueError):
+                d.validate({'mystery.json': json.dumps(data)})
+        for data in (dict(ACCESS, areas={'123': {'minutes': {'duel': 1441}}}),
+                     dict(ACCESS, areas={'123': {'owner': {'duel': 1}}}),
+                     dict(ACCESS, areas={'123': {'manager': {'invalid': True}}}),
+                     dict(ACCESS, cooldowns={'200:duel': False}),
+                     dict(ACCESS, cooldowns={'200:x1': 100}), dict(ACCESS, areas=[])):
+            with self.assertRaises(ValueError):
+                d.validate({'game-access.json': json.dumps(data)})
+        for name in ('game-access.json', 'mystery.json'):
+            for invalid in ('', '[]', '{"areas":{},"areas":{},"cooldowns":{}}'):
+                with self.assertRaises(ValueError):
+                    d.validate({name: invalid})
+
+    def test_parameters_and_pending_room_penalties(self):
+        for value in ([], None, {'duelTurn': 0}, {'devilMute': -1}, {'pressureTurn': 1.5},
+                      {'pressureTurn': True}, {'pressureStep': 2**53}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                d.validate({'mystery.json': json.dumps(dict(MYSTERY, parameters=value))})
+        pending = dict(id='demo', game='pressure', roomId='333', auto=False, segment=2,
+                       through=500, until=1000, check=750)
+        source = dict(MYSTERY, parameters={'duelTurn': 30, 'pressureStep': 15},
+                      rooms={'123': {'id': '333', 'game': 'pressure', 'pending': [pending]}},
+                      mutes={'200': pending})
+        data = json.dumps(source, separators=(',', ':'), ensure_ascii=False)
+        (self.source/'mystery.json').write_bytes(data.encode())
+        code, digest = self.cycle()
+        snapshot = d.drill(self.b, self.aes, '1001', code, digest, self.drills)
+        self.assertEqual(snapshot['mystery.json'], data)
+        self.assertFalse(list(self.drills.iterdir()))
+
+    def test_game_snapshot_and_archive_size_bound(self):
+        self.assertEqual(d.LIMIT, load('health').DISCORD_ARCHIVE_LIMIT)
+        self.b.ARCHIVE_LIMIT = d.LIMIT
+        (self.source/'game-access.json').write_text(json.dumps(ACCESS), encoding='utf8')
+        path = self.source/'mystery.json'
+        active = dict(id='demo', game='duel', auto=False, segment=1, through=500, until=1000, check=750)
+        body = json.dumps(dict(MYSTERY, mutes={'200': active}), ensure_ascii=False).encode() + b' '*(4*1024**2)
+        path.write_bytes(body)
+        code, digest = self.cycle()
+        recovered = d.drill(self.b, self.aes, '1001', code, digest, self.drills)
+        self.assertEqual(recovered['mystery.json'].encode(), body)
+        self.assertEqual(json.loads(recovered['game-access.json']), ACCESS)
+        with path.open('ab') as out:
+            out.truncate(d.LIMIT)
+        with self.assertRaises(ValueError):
+            self.cycle()
 
     def test_optional_area_lists_roundtrip_independently(self):
         extra = {'ownerIds': ['701'], 'forumIds': ['702'], 'textIds': ['703']}
@@ -210,6 +287,8 @@ class LocalFiles(unittest.TestCase):
         (source/d.AREAS).write_text(RULES, encoding='utf8')
         (source/PANEL).write_bytes(b'789\n')
         (source/PENDING).touch()
+        (source/'game-access.json').write_text(json.dumps(ACCESS), encoding='utf8')
+        (source/'mystery.json').write_text(json.dumps(MYSTERY, ensure_ascii=False), encoding='utf8')
         raw = AESGCM(AESGCM.generate_key(bit_length=256))
         with patch.object(b, 'scheduled', return_value=False), patch.object(
                 b.shutil, 'disk_usage', return_value=SimpleNamespace(free=4*1024**3)):
@@ -218,6 +297,10 @@ class LocalFiles(unittest.TestCase):
         with self.assertRaises(InvalidTag):
             d.drill(b, raw, '1001', code, digest, runtime)
         self.assertFalse(list(runtime.iterdir()))
+        (source/'mystery.json').chmod(0o644)
+        with self.assertRaises(ValueError):
+            d.capture(b, source)
+        (source/'mystery.json').chmod(0o600)
         (source/PANEL).chmod(0o644)
         with self.assertRaises(ValueError):
             d.capture(b, source)

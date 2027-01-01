@@ -72,6 +72,7 @@ export type CardResult = Readonly<{
   features?: readonly RoomFeature[];
   /** 当前房间服务实际装配的游戏，仅用于个人菜单和公共目录。 */
   games?: readonly Game[];
+  restricted?: readonly Game[];
   online?: number;
   waiting?: number;
   playing?: number;
@@ -244,10 +245,13 @@ export function createCards(released: readonly Game[], origin?: string) {
             options: choices.map((id) => {
               const live = id === "fh" || active.includes(id);
               const entry = product(id);
+              const restricted = id !== "fh" && data.restricted?.includes(id);
               return {
                 value: live ? id : `preview:${id}`,
-                label: live ? entry.label : `${entry.label} · 开发中`,
-                description: `${entry.description}  ·  ${live && data.features?.includes("public") ? "免费私人房 / 公开房" : "免费私人房"}${live ? "" : "  ·  仅查看进度"}`,
+                label: live
+                  ? entry.label
+                  : `${entry.label} · ${restricted ? "本区未开放" : "开发中"}`,
+                description: `${entry.description}  ·  ${live && data.features?.includes("public") ? "免费私人房 / 公开房" : "免费私人房"}${live ? "" : restricted ? "  ·  仅查看说明" : "  ·  仅查看进度"}`,
                 emoji: entry.emoji,
               };
             }),
@@ -290,7 +294,10 @@ export function createCards(released: readonly Game[], origin?: string) {
         "\n",
       );
       const upcoming =
-        data.games && order.filter((id) => !active.includes(id)).map((id) => games[id][0]);
+        data.games &&
+        order
+          .filter((id) => !active.includes(id) && !data.restricted?.includes(id))
+          .map((id) => games[id][0]);
       return card(
         title,
         stats ? `${overview}\n\n${stats}` : overview,
@@ -513,6 +520,7 @@ export type FriendResult = Readonly<{
   link?: string;
   game?: FriendGame;
   games?: readonly FriendGame[];
+  restricted?: readonly FriendGame[];
   siteClosed?: true;
   members?: number;
   capacity?: number;
@@ -1165,7 +1173,11 @@ export function createFriendCards(released: readonly Game[], origin: string) {
       Array.isArray(result.features) && !result.siteClosed
         ? (result.features as RoomFeature[])
         : [];
-    const menu = { features, ...(catalog ? { games: catalog } : {}) };
+    const menu = {
+      features,
+      ...(catalog ? { games: catalog } : {}),
+      ...(result.restricted ? { restricted: result.restricted } : {}),
+    };
     const back = button("panel");
     const mine = button("mine");
     if (op === "publish" && status !== "ok") throw Error("无法确认面板发布条件。");
@@ -1251,7 +1263,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
       const id = intent.preview;
       if (!catalog.some((key) => key === id))
         return card(
-          "🛠️  开发中",
+          result.restricted?.includes(id) ? "本区未开放" : "🛠️  开发中",
           `${gameMarks[id]}  **${games[id][0]}**　·　${playerCount(id)}　·　免费私人房\n\n暂时不能开桌，请返回面板选择已开放的游戏。`,
           [[back]],
           { color: palette.iris },
@@ -1261,7 +1273,7 @@ export function createFriendCards(released: readonly Game[], origin: string) {
       return card("📋  目录已更新", "请返回面板，查看当前开放的游戏。", [[back]]);
     if (!enabledGames.length) return card("⏳  暂不可用", "当前没有开放的游戏。", []);
     if (catalog?.length === 0 && (op === "create" || op === "help"))
-      return card("🕰️  暂无开放的游戏", "你可以返回面板，查看各款游戏的开发进度。", [[back]]);
+      return card("🕰️  暂无开放的游戏", "你可以返回面板，查看各款游戏的开放情况。", [[back]]);
     if (result.siteClosed && status === "ok") {
       if (op === "game")
         return cards.render(intent, { ...menu, status: "paused", actions: ["rules"] });

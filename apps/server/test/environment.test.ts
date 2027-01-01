@@ -79,6 +79,7 @@ function policy() {
     rules: [{ guildId, roleIds: ["77"] }],
     areas: { allowed: () => false },
     entryRevision: () => "normal",
+    tableAllowed: { gamesFor: () => ["x1", "d1", "m1", "m2", "fuse", "fog"] },
   };
 }
 beforeEach(() => {
@@ -171,6 +172,7 @@ it("拒绝其他来源、跨服角色拼接、失效身份和旧授权结构", a
     { applicationId: "x" },
     { areas: {} },
     { entryRevision: undefined },
+    { tableAllowed: undefined },
     { rules: [...policy().rules, { guildId: "111", roleIds: ["77"] }] },
   ]) {
     f.policy.mockReturnValueOnce({ ...policy(), ...change });

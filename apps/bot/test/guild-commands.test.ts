@@ -21,7 +21,7 @@ function fixture() {
     }
     const item = rows.find((row) => url === `${path}/${row.id}`);
     if (!item || method !== "PATCH") throw Error("非预期的指令写入");
-    return structuredClone(Object.assign(item, body));
+    return structuredClone(Object.assign(item, structuredClone(body)));
   });
   return { rows, rest, run: (register = false) => guildCommands(rest, "10", "20", register) };
 }
@@ -44,7 +44,20 @@ it("新装保留两条面板命令，区域组五项必填字符串 id，列表�
   const f = await installed();
   const options = children(f.admin);
   expect(options.slice(0, 2)).toEqual(previous);
-  expect(options).toHaveLength(3);
+  expect(options.slice(3).map((row) => row.name)).toEqual([
+    "开启",
+    "关闭",
+    "继承",
+    "单款设置",
+    "冷却设置",
+    "开放状态",
+    "删除面板",
+    "解散招募",
+    "昵称库",
+    "运行统计",
+    "重置战绩",
+    "参数",
+  ]);
   const group = options[2];
   if (!group) throw Error();
   expect(group).toMatchObject({
@@ -113,7 +126,39 @@ it("精确旧版只更新原管理指令，启动不迁移，注册后重新读�
   ]);
   expect(f.rows[0]).toEqual(notice);
   expect(f.player).toEqual(player);
-  expect(children(f.admin)).toHaveLength(3);
+  expect(children(f.admin)).toHaveLength(15);
+});
+
+it("启动兼容旧版小游戏管理命令，仅注册流程添加开发者参数，选项按顺序核对", async () => {
+  const f = await installed();
+  const param = children(f.admin).pop();
+  if (!param) throw Error();
+  expect(param.name).toBe("参数");
+  expect(children(param)).toMatchObject([
+    {
+      name: "项目",
+      type: 3,
+      required: false,
+      choices: expect.arrayContaining([{ name: "死斗出拳（秒）", value: "duelTurn" }]),
+    },
+    { name: "数值", type: 4, min_value: 1, max_value: 3600, required: false },
+  ]);
+  expect((await f.run()).get("游戏管理")).toBe(f.admin.id);
+  expect(f.rest.mock.calls).toEqual([["GET", path]]);
+  f.rest.mockClear();
+  expect((await f.run(true)).get("游戏管理")).toBe(f.admin.id);
+  expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "GET"]);
+  const latest = children(f.admin).at(-1);
+  if (!latest) throw Error();
+  const choices = children(latest)[0]?.choices;
+  if (!Array.isArray(choices)) throw Error();
+  expect(choices).toHaveLength(15);
+  choices[0].name_localizations = null;
+  await f.run();
+  f.rest.mockClear();
+  choices.reverse();
+  await expect(f.run(true)).rejects.toMatchObject({ code: "BOT_CONFIG" });
+  expect(f.rest.mock.calls).toEqual([["GET", path]]);
 });
 
 it("空默认字段不触发改写，重复同名或与公告共用 ID 则停止", async () => {
@@ -124,7 +169,7 @@ it("空默认字段不触发改写，重复同名或与公告共用 ID 则停止
       name_localizations: null,
       description_localizations: null,
     });
-    if (option.type === 1) option.options = [];
+    if (option.type === 1 && option.options === undefined) option.options = [];
   }
   await f.run(true);
   f.rows.push({ ...f.admin, id: "330" });

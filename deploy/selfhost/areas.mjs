@@ -1,10 +1,70 @@
-// 只处理由本应用创建的区域与常驻面板绑定。邀请、临时开关及写锁不恢复。
+// 只处理本应用的区域、常驻面板和小游戏存档。邀请、临时开关及写锁不恢复。
 import { chmodSync, chownSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+// biome-ignore lint/style/noRestrictedImports: 使用同一运行镜像内的 Bot 校验规则。
+import { isId } from "../../apps/bot/dist/config.js";
+// biome-ignore lint/style/noRestrictedImports: 使用同一运行镜像内的 Bot 校验规则。
+import { isGameAccess } from "../../apps/bot/dist/mystery/access.js";
+// biome-ignore lint/style/noRestrictedImports: 参数校验与同版 Bot 打开存档时保持一致。
+import { isParameters } from "../../apps/bot/dist/mystery/parameters.js";
 // biome-ignore lint/style/noRestrictedImports: 自托管启动器在未安装工作区依赖的宿主或独立镜像中直接加载对应版本。
 import { parseDeployment } from "../../packages/core/dist/deployment.js";
 
 function need(ok) {
   if (!ok) throw Error();
+}
+const gameFiles = new Set(["game-access.json", "mystery.json"]);
+const limit = 16 * 1024 ** 2;
+function dictionary(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function checkGame(name, text, applicationId, guildId) {
+  const state = JSON.parse(text);
+  // 两份文件均由 Bot 使用 JSON.stringify 原子写入。拒绝重名键被解析器吞掉的存档。
+  need(dictionary(state) && JSON.stringify(state) === text.trim());
+  if (name === "game-access.json") return need(isGameAccess(state));
+  const maps = ["rooms", "locks", "garbage", "book"];
+  const lists = ["names", "recent", "audit"];
+  const keys = new Set([
+    ...maps,
+    ...lists,
+    "app",
+    "guild",
+    "version",
+    "nextCheck",
+    "mutes",
+    "parameters",
+  ]);
+  need(
+    Object.keys(state).every((key) => keys.has(key)) &&
+      state.version === 1 &&
+      state.app === applicationId &&
+      state.guild === guildId &&
+      Number.isSafeInteger(state.nextCheck) &&
+      state.nextCheck >= 0 &&
+      maps.every((key) => dictionary(state[key])) &&
+      lists.every((key) => Array.isArray(state[key])) &&
+      state.names.every((value) => typeof value === "string"),
+  );
+  const { book, parameters, mutes = {} } = state;
+  need(
+    Object.keys(book).length === 2 &&
+      dictionary(book.players) &&
+      dictionary(book.receipts) &&
+      Object.entries(book.players).every(([user, row]) => isId(user) && dictionary(row)) &&
+      Object.values(book.receipts).every((v) => v === true),
+  );
+  need(parameters === undefined || isParameters(parameters));
+  need(
+    dictionary(mutes) &&
+      Object.entries(mutes).every(
+        ([user, item]) =>
+          isId(user) &&
+          dictionary(item) &&
+          ["duel", "devil", "pressure"].includes(item.game) &&
+          Number.isSafeInteger(item.segment) &&
+          item.segment >= 0,
+      ),
+  );
 }
 function run() {
   const { applicationId, guildId } = parseDeployment(
@@ -13,10 +73,7 @@ function run() {
   const prefix = applicationId + "-" + guildId;
   const areas = prefix + ".areas.json";
   const panel = new RegExp("^" + prefix + "-([1-9][0-9]{0,19})\\.panel(\\.replacing)?$");
-  const id = (x) =>
-    typeof x === "string" && /^[1-9]\d{0,19}$/.test(x) && BigInt(x) <= 18446744073709551615n;
   const folder = "/data/";
-  const limit = 4 * 1024 ** 2;
   const check = (files) => {
     need(
       files &&
@@ -29,7 +86,9 @@ function run() {
       need(typeof value === "string");
       size += Buffer.byteLength(value);
       need(size <= limit);
-      if (name === areas) {
+      if (gameFiles.has(name)) {
+        checkGame(name, value, applicationId, guildId);
+      } else if (name === areas) {
         const data = JSON.parse(value);
         const keys = Object.keys(data);
         const lists = ["allowedIds", "excludedIds", "ownerIds", "forumIds", "textIds"];
@@ -49,22 +108,23 @@ function run() {
           const ids = data[key];
           need(Array.isArray(ids));
           for (const item of ids) {
-            need(id(item) && !seen.has(item));
+            need(isId(item) && !seen.has(item));
             seen.add(item);
           }
         }
       } else {
         const m = panel.exec(name);
-        need(m && id(m[1]) && (!value || (value.endsWith("\n") && id(value.slice(0, -1)))));
+        need(m && isId(m[1]) && (!value || (value.endsWith("\n") && isId(value.slice(0, -1)))));
         if (m[2]) need(files[name.slice(0, -10)]);
       }
     }
+    need(Buffer.byteLength(JSON.stringify(files)) <= limit);
     return files;
   };
   const list = () => {
     let total = 0;
     return readdirSync(folder)
-      .filter((n) => n === areas || panel.test(n))
+      .filter((n) => n === areas || panel.test(n) || gameFiles.has(n))
       .sort()
       .map((name) => {
         const st = lstatSync(folder + name, { bigint: true });
@@ -74,6 +134,7 @@ function run() {
             st.isFile() &&
             st.nlink === 1n &&
             (st.mode & 63n) === 0n &&
+            (!gameFiles.has(name) || (st.mode & 0o777n) === 0o600n) &&
             total <= limit,
         );
         return [name, String(st.ino), String(st.mtimeNs), String(st.ctimeNs)];
@@ -109,6 +170,6 @@ function run() {
 try {
   run();
 } catch {
-  console.error("区域或面板数据未通过完整性检查");
+  console.error("区域、面板或小游戏数据未通过完整性检查");
   process.exitCode = 1;
 }

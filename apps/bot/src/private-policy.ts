@@ -49,6 +49,7 @@ export function privatePolicy() {
     panelDirectory,
     entryRevision: () => entryRevision(panelDirectory),
     areas,
+    tableAllowed: areas.tableAllowed,
   };
 }
 

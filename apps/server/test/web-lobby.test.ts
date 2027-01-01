@@ -32,6 +32,7 @@ async function fixture(port?: WebLobbyPort) {
   let at = 1_800_000_000_000;
   let policy: string | null = "v1";
   let allowed = true;
+  const closedGames = new Set<string>();
   let starts = 0;
   let removeDuringCheck = false;
   let conflict = false;
@@ -94,6 +95,10 @@ async function fixture(port?: WebLobbyPort) {
     guildId: area.guildId,
     origin: "https://local.invalid",
     allowed: () => allowed,
+    tableGamesFor: (id, parent) =>
+      Object.keys(capacities).filter(
+        (game) => id !== area.channelId || parent !== area.parentId || !closedGames.has(game),
+      ),
     now: () => at,
     entryRevision: () => policy,
   });
@@ -189,6 +194,7 @@ async function fixture(port?: WebLobbyPort) {
     policy: (next: string | null) => {
       policy = next;
     },
+    closeGame: (game: string) => closedGames.add(game),
     block: () => {
       allowed = false;
     },
@@ -282,6 +288,111 @@ it("等候桌原区在末席检查期间移除，保留原席和此前准备但�
   expect(t.seat(0)?.statuses).toEqual(["ready", "online"]);
   await t.ready(1, true);
   expect(t.starts()).toBe(1);
+});
+it("单款关闭拦截网页和 Discord 创建、招募、邀请、旧邀请及公开入座，保留其他桌游", async () => {
+  const t = await fixture();
+  const roomId = await t.open(0, "m1", "public");
+  await t.get(1);
+  await t.get(2);
+  await t.send(0, roomId, [await t.search(0, 1)]);
+  const inviteId = (await t.get(1)).inbox[0]?.inviteId;
+  expect(inviteId).toBeTruthy();
+  t.closeGame("m1");
+  const state = await t.get(1);
+  expect(state.rooms).toEqual([]);
+  expect(state.inbox).toEqual([]);
+  expect(state.games.map((row) => row.game)).not.toContain("m1");
+  expect(await t.bot(1, "panel")).toMatchObject({ status: "ok", restricted: ["m1"] });
+  refused(await t.request(2, cmd("create", { game: "m1", mode: "public" })), "FORBIDDEN");
+  expect((await t.request(1, cmd("accept", { inviteId }))).ok).toBe(false);
+  expect((await t.bot(2, "create", { game: "m1" })).status).toBe("forbidden");
+  expect((await t.bot(0, "invite", { targetId: code(2) })).status).toBe("forbidden");
+  expect((await t.bot(0, "recruit", { teamId: roomId })).status).toBe("forbidden");
+  expect((await t.bot(2, "quick", { game: "m1" })).status).toBe("forbidden");
+  expect((await t.bot(2, "publicJoin", { teamId: roomId, game: "m1" })).status).toBe("forbidden");
+  expect((await t.bot(1, "join")).status).toBe("forbidden");
+  expect(t.seat(1)).toBeNull();
+  expect(t.seat(2)).toBeNull();
+  await t.ready(0, true);
+  await t.open(2, "m2");
+});
+it("管理端解散仅清本区未开局公开招募，网页命令不可越权，保留私桌、邻区和在局", async () => {
+  const t = await fixture();
+  await t.open(0, "x1", "public");
+  await t.get(1, cmd("quick", { game: "x1" }));
+  await t.ready(0);
+  await t.ready(1);
+  const playing = t.view(0).gameId;
+  await t.open(2, "d1", "friends");
+  await t.open(3, "m1", "public");
+  await t.get(4, cmd("quick", { game: "m1" }));
+  t.ctx(5).source.channelId = code(98);
+  await t.open(5, "m1", "public");
+  const forged = { ...area, actorId: code(6), interactionId: "123", op: "dismissRecruitment" };
+  expect(
+    (
+      await t.entry.lobby.invoke(forged, t.directory(), {
+        accountId: t.ctx(6).player.id,
+        current: () => true,
+      })
+    ).status,
+  ).toBe("forbidden");
+  expect(await t.bot(6, "releaseClosed")).toMatchObject({ status: "ok", released: 0 });
+  expect(await t.bot(6, "dismissRecruitment")).toMatchObject({ status: "ok", released: 1 });
+  expect(t.seat(3)).toBeNull();
+  expect(t.seat(4)).toBeNull();
+  expect(t.seat(5)?.game).toBe("m1");
+  expect(t.seat(2)?.game).toBe("d1");
+  expect(t.view(0)).toMatchObject({ gameId: playing, phase: "playing" });
+  await t.act(0, { type: "resign" });
+  expect(await t.bot(6, "dismissRecruitment")).toMatchObject({ status: "ok", released: 0 });
+  expect(t.view(0).phase).toBe("finished");
+});
+it("关闭单款后私人等待桌可由本人离桌或房主解散，但不能继续招人", async () => {
+  const t = await fixture();
+  const roomId = await t.open(0, "d1");
+  await t.get(1);
+  await t.send(0, roomId, [await t.search(0, 1)]);
+  const inviteId = (await t.get(1)).inbox[0]?.inviteId;
+  await t.get(1, cmd("accept", { inviteId }));
+  t.closeGame("d1");
+  refused(await t.request(1, cmd("disband", { roomId })), "NOT_HOST");
+  expect((await t.bot(0, "publishRoom", { game: "d1", teamId: roomId })).status).toBe("forbidden");
+  await t.get(1, cmd("leave", { roomId }));
+  expect(t.seat(1)).toBeNull();
+  await t.get(0, cmd("disband", { roomId }));
+  expect(t.seat(0)).toBeNull();
+});
+it("关闭单款时重新核实父级范围和玩法，解除招募后可重新入座", async () => {
+  const t = await fixture();
+  await t.open(0, "m1", "public");
+  await t.open(1, "m2", "public");
+  t.closeGame("m1");
+  expect(
+    await t.bot(6, "releaseClosed", { channelId: code(77), parentId: undefined }),
+  ).toMatchObject({ released: 0 });
+  expect(
+    await t.bot(6, "releaseClosed", { channelId: area.parentId, parentId: undefined }),
+  ).toMatchObject({ released: 1 });
+  expect(t.seat(1)?.game).toBe("m2");
+  expect(t.seat(0)).toBeNull();
+  await t.open(0, "d1");
+});
+it("关闭单款仅限制新活动，原局能完成，换游戏按目标玩法重查", async () => {
+  const t = await fixture();
+  await t.open(0, "x1", "public");
+  await t.get(1, cmd("quick", { game: "x1" }));
+  await t.ready(0);
+  await t.ready(1);
+  t.closeGame("x1");
+  await t.act(0, { type: "resign" });
+  expect(t.view(0)).toMatchObject({ phase: "finished" });
+  await t.ready(0, true);
+  const change = { type: "change", game: "d1", accept: true };
+  expect((await t.confirm(0, change)).ok).toBe(true);
+  t.closeGame("d1");
+  expect(await t.confirm(1, change)).toMatchObject({ ok: false, code: "ROOM_UNAVAILABLE" });
+  expect(t.seat(0)?.game).toBe("x1");
 });
 it("帖子关闭后拒绝原邀请和新组队，原有等待席不自动开局", async () => {
   const t = await fixture();

@@ -352,5 +352,18 @@ export function recruitment<Result>(
     if (op === "rules" && version === undefined) return { op, game };
     return;
   }
-  return { decode, update };
+  async function refreshArea(source: Place, includeChildren: boolean) {
+    await ready;
+    for (const offer of active.values()) {
+      if (
+        (offer.channelId === source.channelId &&
+          (offer.parentId === source.parentId || (includeChildren && !source.parentId))) ||
+        (includeChildren &&
+          !source.parentId &&
+          (source.channelId === guildId || offer.parentId === source.channelId))
+      )
+        void queue(offer);
+    }
+  }
+  return { decode, update, refreshArea };
 }

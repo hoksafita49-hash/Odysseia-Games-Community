@@ -5,6 +5,8 @@ import { checkSecret, file, hex, need, save } from "./settings.mjs";
 
 const dbName = "odysseia_production";
 const max = 256 * 1024 ** 2;
+// 与 areas.mjs 的 16 MiB 归档上限一致，另留版本及迁移摘要的空间。
+const maxHeader = 16 * 1024 ** 2 + 64 * 1024;
 const schema = "SELECT name,digest FROM public.schema_migration ORDER BY name";
 function key() {
   return Buffer.from(checkSecret("backupKey", 64), "hex");
@@ -46,7 +48,7 @@ function pack(ctx) {
   need(
     history(ctx) === before &&
       dump.subarray(0, 5).toString() === "PGDMP" &&
-      header.length < 8 * 1024 ** 2,
+      header.length <= maxHeader,
   );
   const sizes = Buffer.alloc(4);
   sizes.writeUInt32BE(header.length);
@@ -79,6 +81,7 @@ function open(ctx, id, verifyOnly = false) {
   cipher.setAuthTag(data.subarray(-16));
   const bytes = Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]);
   const end = 4 + bytes.readUInt32BE();
+  need(end <= 4 + maxHeader && end < bytes.length);
   const meta = JSON.parse(bytes.subarray(4, end));
   const areas = Buffer.from(JSON.stringify(meta.areas));
   const dump = bytes.subarray(end);

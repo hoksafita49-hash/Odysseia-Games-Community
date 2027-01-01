@@ -2,13 +2,17 @@
 
 [运行和测试](DEVELOPMENT.md) · [玩法规则](GAMES.md) · [独立部署](DEPLOY.md)
 
-网页和 Discord Bot 指向同一套房间。**房间服务决定谁坐在哪一席、现在轮到谁以及哪一步已经提交。** Bot 负责社区内的组队入口，浏览器负责交互，规则引擎计算对局。每个房间只有一个写入者。
+网页桌游和 Discord 桌游入口指向同一套房间。**房间服务决定谁坐在哪一席、现在轮到谁以及哪一步已经提交。** Bot 负责桌游组队，浏览器负责交互，规则引擎计算对局。每个房间只有一个写入者。
+
+[神秘小游戏](MYSTERY.md)由同一个 Bot 在 Discord 内主持，独立计算占用。小游戏沿用服务器、玩家身份组和频道访问校验。Bot 串行处理按钮、指令和超时，按房间版本接受当前卡片的操作。私有状态文件包含在局信息，公开消息只投影本轮允许展示的内容。见[存储和恢复](DATABASE.md#存储范围)。
 
 ```mermaid
 flowchart LR
   Player[浏览器] -->|HTTPS 与 WebSocket| Entry[同源网页与反向代理]
   Entry -->|HTTP 和 Socket.IO| Server[游戏服务]
   Discord[Discord] <-->|Gateway 与 REST| Bot[社区 Bot]
+  Bot --> Mini[小游戏规则与临时招募]
+  Mini --> Files[(Bot 私有状态文件)]
   Server <-->|登录与准入核验| Discord
   Bot <-->|本机进程通信| Server
   Server --> Rooms[房间与席位]

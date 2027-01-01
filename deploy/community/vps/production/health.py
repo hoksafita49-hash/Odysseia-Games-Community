@@ -29,7 +29,7 @@ TIMER = "odysseia-production-backup.timer"
 # 每日一次。给定时精度、两次 15 分钟作业及中间退避合计留一小时余量。
 ARCHIVE_AGE = 25 * 3600
 ARCHIVE_LIMIT = 128 * 1024**2 + 4096
-DISCORD_ARCHIVE_LIMIT = 4 * 1024**2
+DISCORD_ARCHIVE_LIMIT = 16 * 1024**2
 FREE = 2 * 1024**3 + ARCHIVE_LIMIT + 64 * 1024
 
 
