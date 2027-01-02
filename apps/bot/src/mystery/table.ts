@@ -5,8 +5,7 @@ import { isId } from "../config.js";
 import { record } from "../discord-rest.js";
 import type { BotPorts, Message } from "../live-types.js";
 import type { panelBinding } from "../panel-binding.js";
-import type { recruitment } from "../recruitment.js";
-import { type AccessArea, gameOpen, setGameOpen, type TableGame } from "./access.js";
+import { type AccessArea, gameOpen, setGameOpen } from "./access.js";
 import type { Store } from "./store.js";
 
 // 保留既有区域表。管理员关闭时仅增加禁止项，解除禁止后原有授权和单款选择仍在。
@@ -85,17 +84,17 @@ export async function setTables(
 
 export function tableControls<Result>(
   ports: BotPorts<Result>,
-  panels: Pick<ReturnType<typeof panelBinding>, "publish" | "remove">,
-  offers: Pick<ReturnType<typeof recruitment>, "refreshArea">,
+  panels: Pick<ReturnType<typeof panelBinding>, "publish" | "remove"> &
+    Partial<Pick<ReturnType<typeof panelBinding>, "read">>,
   payload: (message: Message, origin: string) => Message,
   stop: AbortSignal,
 ) {
-  return async (
+  const run = async (
     actorId: string,
     interactionId: string,
     area: AccessArea,
-    action: "发布面板" | "删除面板" | "解散招募" | "关闭",
-    game?: TableGame,
+    action: "发布面板" | "删除面板",
+    manager?: AccessInput,
   ): Promise<string> => {
     const { guildId } = ports;
     if (
@@ -116,25 +115,13 @@ export function tableControls<Result>(
       ...(area.parentId ? { parentId: area.parentId } : {}),
     };
     const signal = AbortSignal.any([stop, AbortSignal.timeout(12000)]);
-    if (action === "关闭" || action === "解散招募") {
-      const closed = action === "关闭";
-      const selected = ports.enabledGames.find((g) => g === game);
-      if (game && !selected) return "该桌游尚未接入。";
-      const result = await ports.game.request(
-        {
-          ...entry,
-          op: closed ? "releaseClosed" : "dismissRecruitment",
-          ...(selected ? { game: selected } : {}),
-        },
-        signal,
-      );
-      if (!record(result) || result.status !== "ok" || typeof result.released !== "number")
-        return "桌游招募清理暂未确认。";
-      await offers.refreshArea(area, closed);
-      return result.released
-        ? `已解散 ${result.released} 个未开局的桌游招募。`
-        : "没有待解散的桌游招募。";
-    }
+    if (
+      !manager ||
+      manager.actorId !== actorId ||
+      manager.guildId !== guildId ||
+      !authorize({ ...manager, op: "areas" })
+    )
+      return "仅管理组及开发者可以管理常驻面板。";
     if (channelId === guildId) return "请指定发布或删除桌游面板的频道、帖子或子区。";
     if (action === "删除面板") return panels.remove(channelId);
     const allowed = async () =>
@@ -155,5 +142,6 @@ export function tableControls<Result>(
     const body = payload(ports.render({ op: "publish" }, result), ports.origin);
     return panels.publish(channelId, interactionId, body, allowed);
   };
+  return Object.assign(run, panels.read ? { binding: panels.read } : {});
 }
 export type TableControls = ReturnType<typeof tableControls>;

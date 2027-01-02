@@ -2,6 +2,7 @@ import type { Devil } from "./match-devil.js";
 import type { Pressure } from "./match-pressure.js";
 import type { Parameters } from "./parameters.js";
 import type { PlayerStats } from "./records.js";
+import type { TurnDisplay } from "./turn-display.js";
 
 export type Random = (limit: number) => number;
 export type Gesture = "rock" | "paper" | "scissors";
@@ -19,7 +20,8 @@ export interface Match {
   surrendered?: boolean;
   effects?: { user: string; kind: "mute" | "clown"; seconds: number }[];
   stats: Record<string, PlayerStats>;
-  // 以下状态只能持久化到服务端。向 Discord 仅发送 text 和 buttons。
+  // 仅存已揭晓的展示信息，旧存档可缺省。其余状态按视角投影，禁止整对象外发。
+  display?: TurnDisplay;
   duel?: { picks: Record<string, Gesture>; ties: number; behind?: string };
   devil?: Devil;
   pressure?: Pressure;

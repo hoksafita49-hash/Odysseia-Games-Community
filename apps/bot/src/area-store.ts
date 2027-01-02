@@ -185,17 +185,31 @@ export function areaStore(directory: string, applicationId: string, guildId: str
     targetId: string,
     target: unknown,
     parent?: unknown,
+    localOnly = false,
   ): Promise<AreaStatus> {
     checkManager(entry);
     const area = describeArea(guildId, targetId, target, parent);
-    if (action === "read") return areaStatus(await read(), area, action, false);
+    if (action === "read")
+      return areaStatus(
+        await read(),
+        area,
+        action,
+        false,
+        !area.parentId || tableAllowed.canInherit(area.parentId),
+      );
     if (!["allow", "exclude", "remove", "forum"].includes(action)) throw invalid();
     if (action === "forum" && area.kind !== "forum") throw Error("请选择论坛频道。");
     const { rules, changed } = await edit(
       area.id,
-      action === "allow" && area.kind === "text" ? "allowText" : action,
+      action === "allow" && !localOnly && area.kind === "text" ? "allowText" : action,
     );
-    return areaStatus(rules, area, action, changed);
+    return areaStatus(
+      rules,
+      area,
+      action,
+      changed,
+      !area.parentId || tableAllowed.canInherit(area.parentId),
+    );
   }
 
   // 仅在发放和兑换 Discord 入口时核对原子替换后的同一份配置，不在对局或恢复时读盘。
@@ -209,8 +223,11 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       return false;
     }
   }
+  const tableAllowed = tablePolicy(directory, allowed, guildId);
   async function classifyText(parent: unknown, parentId: string) {
     if (describeArea(guildId, parentId, parent).kind !== "text") throw invalid();
+    // 管理中心选择“仅当前区域”时，禁止将直接授权自动扩展至子区。
+    if (!tableAllowed.canInherit(parentId)) return read();
     return (await edit(parentId, "text")).rules;
   }
   async function post(
@@ -244,11 +261,13 @@ export function areaStore(directory: string, applicationId: string, guildId: str
         ? { rules: await read(), changed: false }
         : await edit(area.id, action === "open" ? "owner" : "close", area.parentId, signal);
     return {
-      ...areaStatus(rules, area, "read", changed),
+      ...areaStatus(rules, area, "read", changed, tableAllowed.canInherit(area.parentId)),
       owner,
       forced:
         rules.forumIds?.includes(area.parentId) === true ||
-        (area.kind === "thread" && directRule(rules, area.parentId) === "allow"),
+        (tableAllowed.canInherit(area.parentId) &&
+          area.kind === "thread" &&
+          directRule(rules, area.parentId) === "allow"),
     };
   }
   return {
@@ -259,6 +278,6 @@ export function areaStore(directory: string, applicationId: string, guildId: str
     allowed,
     post,
     classifyText,
-    tableAllowed: tablePolicy(directory, allowed, guildId),
+    tableAllowed,
   };
 }

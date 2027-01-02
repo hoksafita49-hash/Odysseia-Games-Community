@@ -103,7 +103,7 @@ export interface PrivateDirectory {
   readonly features: readonly Feature[];
   capacity(game: Game): number | undefined;
   browse(source: EntryRegion, revision: string, key?: string): PublicRoom[];
-  releaseRecruitment?(match: (source: EntryRegion, game: Game) => boolean): Promise<number>;
+  recruitmentAreas?(): EntryRegion[];
   mayWatch(id: string): boolean;
   spectating(source: EntryRegion, key?: string): WatchRow[];
   observe(
@@ -286,7 +286,6 @@ type Team = {
 type Reply = ReturnType<PrivateDirectory["summary"]> & {
   games?: readonly Game[];
   restricted?: readonly Game[];
-  released?: number;
   available?: number;
   hasSeat?: true;
   features?: readonly Feature[];
@@ -353,34 +352,72 @@ export function friendEntry({
   // 单一房间写入者只暂存提交中的批次，持久冷却和最近邀请在实际留位成功后写。
   const issuing = new Set<string>();
   function availableGames(source: EntryRegion, directory: PrivateDirectory) {
+    if (!allowed(source.channelId, source.parentId)) return [];
     const open = tableGamesFor(source.channelId, source.parentId);
     return directory.games.filter((game) => open.includes(game));
   }
-  function lobbyRevision(source: EntryRegion) {
-    return source?.guildId === guildId &&
+  function areaKey(source: EntryRegion) {
+    return (
+      source?.guildId === guildId &&
       id(source.channelId) &&
-      (source.parentId === undefined || id(source.parentId)) &&
-      allowed(source.channelId, source.parentId)
-      ? entryRevision()
+      (source.parentId === undefined || id(source.parentId))
+    );
+  }
+  function recruitment(
+    directory: PrivateDirectory,
+    source: EntryRegion,
+    revision: string,
+    roomId: string,
+    game: Game,
+  ) {
+    return directory
+      .browse(source, revision, roomId)
+      .find(
+        (r) =>
+          roomId === r.roomId &&
+          r.game === game &&
+          !r.playing &&
+          r.recruitUntil &&
+          r.recruitUntil > now() &&
+          r.recruitVersion,
+      );
+  }
+  function lobbyRevision(source: EntryRegion, directory?: PrivateDirectory) {
+    const revision = entryRevision();
+    return revision &&
+      areaKey(source) &&
+      (allowed(source.channelId, source.parentId) ||
+        directory?.recruitmentAreas?.().some((r) => sameRegion(r, source)))
+      ? revision
       : null;
   }
   // 入口版本由服务端绑定。旧面板、通用加入和未消费的个人链接均不得跨版本开新桌。
   const gameCode = (value: unknown): value is Game =>
     games.some((g) => g === value) && (catalog === "seven" || (value !== "fh5" && value !== "fh8"));
   const current = (r: Route) => typeof r.revision === "string" && r.revision === entryRevision();
-  const valid = (r: Route, actor: string) =>
-    (!("game" in r) || gameCode(r.game)) &&
-    r.actorId === actor &&
-    r.guildId === guildId &&
-    current(r) &&
-    now() < r.until &&
-    allowed(r.channelId, r.parentId) &&
-    (!("game" in r) ||
-      (gameCode(r.game) && tableGamesFor(r.channelId, r.parentId).includes(r.game)));
+  const liveRoute = (r: Route, actor: string) =>
+    r.actorId === actor && areaKey(r) && current(r) && now() < r.until;
+  function valid(r: Route, actor: string, directory?: PrivateDirectory) {
+    if (!liveRoute(r, actor)) return false;
+    const enabled = allowed(r.channelId, r.parentId);
+    if (!("game" in r)) return enabled;
+    if (!gameCode(r.game)) return false;
+    if (enabled && tableGamesFor(r.channelId, r.parentId).includes(r.game)) return true;
+    // 已签发的本人原席及混合桌邀请只延续到本次招募结束。观战及新建不使用这条路径。
+    return !!(
+      directory &&
+      "kind" in r &&
+      (r.kind === "seat" || r.kind === "join") &&
+      "roomId" in r &&
+      typeof r.roomId === "string" &&
+      recruitment(directory, r, r.revision, r.roomId, r.game)
+    );
+  }
   async function issue(
     t: Ticket | WatchTicket,
     meta: Partial<Reply>,
     stats: ReturnType<PrivateDirectory["summary"]>,
+    directory?: PrivateDirectory,
   ): Promise<Reply> {
     if (!current(t)) return { ...stats, status: "paused" };
     const locator = code();
@@ -392,7 +429,7 @@ export function friendEntry({
       return { ...stats, status: "expired" };
     // 存储可能在写入期间跨过截止。未交付的随机入口不再返回，由原有短期存储回收。
     if (!current(t)) return { ...stats, status: "paused" };
-    if (now() >= t.until || !allowed(t.channelId, t.parentId))
+    if (now() >= t.until || (!allowed(t.channelId, t.parentId) && !valid(t, t.actorId, directory)))
       return { ...stats, status: "expired" };
     return {
       ...stats,
@@ -440,47 +477,20 @@ export function friendEntry({
       return denied;
     if (input.switchFrom !== undefined && op !== "publicJoin" && !(op === "join" && input.inviteId))
       return denied;
-    // 仅由私有 Bot 管理通道调用。关闭后的原区域可能已不在开放名单中。
-    if (op === "dismissRecruitment" || op === "releaseClosed") {
-      const closed = op === "releaseClosed";
-      const selected = input.game;
-      if (
-        web ||
-        !directory.releaseRecruitment ||
-        (!closed && channelId === guildId) ||
-        (selected !== undefined && !gameCode(selected))
-      )
-        return denied;
-      const released = await directory.releaseRecruitment((source, game) => {
-        if (source.guildId !== guildId) return false;
-        const exact =
-          source.channelId === channelId &&
-          (source.parentId === parentId || (closed && parentId === undefined));
-        if (
-          !exact &&
-          !(
-            closed &&
-            parentId === undefined &&
-            (channelId === guildId || source.parentId === channelId)
-          )
-        )
-          return false;
-        if (
-          selected &&
-          selected !== game &&
-          !((selected === "fh5" || selected === "fh8") && (game === "fh5" || game === "fh8"))
-        )
-          return false;
-        return (
-          !closed ||
-          !allowed(source.channelId, source.parentId) ||
-          !tableGamesFor(source.channelId, source.parentId).includes(game)
-        );
-      });
-      return { ...directory.summary(), status: "ok", released };
-    }
-    // 首次设区需要允许已通过核心鉴权的管理面板在尚未开放的区域显示。
-    if (op !== "admin" && !allowed(channelId, parentId)) return denied;
+    // 关闭不撤回已发招募。只准继续原卡、原邀请或本人当前席位，后面按原房复核。
+    const existing =
+      op === "recruitState" ||
+      op === "inviteState" ||
+      op === "join" ||
+      op === "decline" ||
+      (op === "publicJoin" && recruitVersion !== undefined) ||
+      op === "mine" ||
+      op === "enter" ||
+      op === "team" ||
+      op === "teamLeave" ||
+      op === "teamDisband" ||
+      op === "withdraw";
+    if (op !== "admin" && !existing && !allowed(channelId, parentId)) return denied;
     if (
       directory.games.some((g) => !gameCode(g)) ||
       (catalog === "seven" &&
@@ -520,13 +530,7 @@ export function friendEntry({
         ? directory.games
         : availableGames({ guildId, channelId, ...(parentId ? { parentId } : {}) }, directory);
     // 关闭单款不妨碍原席退出、房主解散等待桌或关闭观战，后续仍核实原桌、在局状态与房主权限。
-    if (
-      selected &&
-      !open.includes(selected) &&
-      op !== "closeWatch" &&
-      op !== "teamLeave" &&
-      op !== "teamDisband"
-    )
+    if (selected && !open.includes(selected) && !existing && op !== "closeWatch")
       return { ...denied, games: open };
     if (
       (op === "create" && !selected) ||
@@ -559,10 +563,15 @@ export function friendEntry({
     const stale = () => (current(route) ? expired : paused);
     // 入队后按实际目标游戏重读开关，兼容旧面板、无游戏参数的邀请和快速加入。
     let starting: Game | undefined;
+    let ongoing: string | undefined;
     const active = () =>
-      valid(route, actorId) &&
+      liveRoute(route, actorId) &&
       (!web || web.current()) &&
-      (!starting || tableGamesFor(channelId, parentId).includes(starting));
+      ((allowed(channelId, parentId) &&
+        (!starting || tableGamesFor(channelId, parentId).includes(starting))) ||
+        (existing &&
+          (!starting ||
+            !!(ongoing && recruitment(directory, route, route.revision, ongoing, starting)))));
     const area = entryRegion(route);
     const none = { ...stats, status: "no_room" } as const;
     const key =
@@ -632,7 +641,7 @@ export function friendEntry({
         op === "recruitState"
           ? directory
               .browse(area, revision, key)
-              .filter((r) => open.includes(r.game) && r.recruitUntil)
+              .filter((r) => (!selected || selected === r.game) && r.recruitUntil)
           : listed();
       const pages = Math.max(1, Math.ceil(rows.length / 5));
       const page = Math.min(
@@ -700,7 +709,7 @@ export function friendEntry({
         invitation.kind !== "join" ||
         !sameRegion(invitation, route) ||
         (key && key !== invitation.roomId) ||
-        !valid(invitation, invitation.actorId)
+        !valid(invitation, invitation.actorId, directory)
       )
         return expired;
       const room = matchingRoom(invitation, directory, reference);
@@ -871,6 +880,7 @@ export function friendEntry({
         },
         meta,
         stats,
+        directory,
       );
       return same() ? reply : stale();
     }
@@ -880,7 +890,13 @@ export function friendEntry({
       game: Game,
       offer?: { reference: string; invitation: Invite },
     ): Promise<Reply> {
-      if (!object(input) || !open.includes(game)) return denied;
+      if (!object(input)) return denied;
+      if (offer || recruitVersion !== undefined) ongoing = teamId;
+      if (
+        !open.includes(game) &&
+        (!ongoing || !recruitment(directory, route, route.revision, teamId, game))
+      )
+        return denied;
       starting = game;
       if (seat) {
         if (!sameRegion(seat.source, route)) return { ...stats, status: "wrong_area" };
@@ -900,7 +916,7 @@ export function friendEntry({
       } else if (input.switchFrom !== undefined) return expired;
       const member = account ?? (await store.account(actorId, guildId));
       if (!member) return denied;
-      const accept = () => active() && (!offer || valid(offer.invitation, actorId));
+      const accept = () => active() && (!offer || valid(offer.invitation, actorId, directory));
       if (!accept()) return stale();
       const joined = await directory.enter(member, teamId, area, accept, {
         game,
@@ -956,7 +972,11 @@ export function friendEntry({
       if (!value) return missingInvite(expired);
       const invitation: Invite = JSON.parse(value);
       if (
-        !valid(invitation, sending ? invitation.actorId : actorId) ||
+        !valid(
+          invitation,
+          sending ? invitation.actorId : actorId,
+          sending ? undefined : directory,
+        ) ||
         (sending && (!account || account !== invitation.senderId)) ||
         !sameRegion(invitation, route) ||
         invitation.kind !== "join"
@@ -970,7 +990,7 @@ export function friendEntry({
         const removed = await directory.manage(
           room.owner,
           teamId,
-          () => active() && valid(invitation, actorId),
+          () => active() && valid(invitation, actorId, directory),
           {
             op,
             game: invitation.game,
@@ -1154,7 +1174,9 @@ export function friendEntry({
         for (const key of keys) issuing.delete(key);
       }
     }
+    if (!existing && !isControl(op)) return denied;
     if (!account || !seat) return none;
+    if (!allowed(channelId, parentId) && (!seat.recruitUntil || seat.playing)) return denied;
     if (op === "mine") return panel(account, seat);
     if (key === seat.roomId) {
       // 换游戏保留房号。旧六款卡片没有玩法，只在原六款桌兼容其管理操作。
@@ -1205,6 +1227,8 @@ export function friendEntry({
         )
           return stale();
         if (reference) settled(reference, "cancelled");
+        if (op === "withdraw" && !allowed(channelId, parentId))
+          return { ...directory.summary(), game: seat.game, teamId: key, status: "ok" };
         const updated = directory.seat(account, revision);
         return updated?.roomId === key ? panel(account, updated) : expired;
       }
@@ -1216,6 +1240,7 @@ export function friendEntry({
     actorId: string,
     allowWatch = false,
     accepts?: (game: Game) => boolean,
+    directory?: PrivateDirectory,
   ): Promise<Ticket | WatchTicket | null> {
     if (!/^[a-f0-9]{64}$/.test(digest) || !id(actorId)) return null;
     const key = "entry:" + digest;
@@ -1226,19 +1251,22 @@ export function friendEntry({
     if (
       !(t.kind === "seat" || (allowWatch && t.kind === "watch")) ||
       !gameCode(t.game) ||
-      !valid(t, actorId) ||
+      !valid(t, actorId, directory) ||
       (accepts !== undefined && accepts(t.game) !== true)
     )
       return null;
-    return (await store.consume(key)) === value && valid(t, actorId) ? t : null;
+    return (await store.consume(key)) === value && valid(t, actorId, directory) ? t : null;
   }
   // 只在准备及再开时读取本机标志。排队或核对全桌资格期间发生维护，意向不跨维护生效。
-  function startGuard() {
+  function startGuard(directory?: PrivateDirectory) {
     const revision = entryRevision();
-    return (source: EntryRegion, game?: Game) =>
+    return (source: EntryRegion, game?: Game, continuing = false) =>
       revision !== null &&
-      revision === lobbyRevision(source) &&
-      (game === undefined || tableGamesFor(source.channelId, source.parentId).includes(game));
+      revision === entryRevision() &&
+      areaKey(source) &&
+      (continuing ||
+        (revision === lobbyRevision(source, directory) &&
+          (game === undefined || tableGamesFor(source.channelId, source.parentId).includes(game))));
   }
   // 单次链接只负责入场。恢复时按服务端会话查找观战许可，缓存中没有公开帧、牌局或玩家操作。
   // 以账号撤回许可，读取时另核原会话。跨端登录不会接走观战，入队后旧端也不会再恢复。
@@ -1301,7 +1329,7 @@ export function friendEntry({
       if (
         invitation.kind !== "join" ||
         !sameRegion(invitation, source) ||
-        !valid(invitation, invitation.actorId) ||
+        !valid(invitation, invitation.actorId, directory) ||
         (incoming && invitation.actorId !== actor)
       )
         return null;

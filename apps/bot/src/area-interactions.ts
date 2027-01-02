@@ -101,11 +101,7 @@ export function areaInteractions(
         found.target,
         found.parent,
       );
-      const result = areaFeedback(status);
-      // 只有成功核实且写入的目标才可触发队列清理。回执额外字段不发送给 Discord。
-      if (query.action === "exclude" || query.action === "remove")
-        return { ...result, closedArea: found.area.id };
-      return result;
+      return areaFeedback(status);
     }
     const [rules, guild] = await Promise.all([
       store.read(),

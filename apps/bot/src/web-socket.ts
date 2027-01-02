@@ -10,7 +10,7 @@ import type { BotPorts } from "./live-types.js";
 import { games, invitees } from "./lobby.js";
 import { panelBinding } from "./panel-binding.js";
 import { isTeamId } from "./team-panels.js";
-import { createWebBridge, type WebBatch } from "./web-bridge.js";
+import { createWebBridge, type ExistingArea, type WebBatch } from "./web-bridge.js";
 
 type Bridge = ReturnType<typeof createWebBridge>;
 type Policy = {
@@ -37,8 +37,25 @@ export async function dispatchWeb(
   if (signal.aborted || !record(body) || !isId(body.actorId) || !routes.has(path)) return denied;
   const { actorId, source, targetId } = body;
   if (path === "/areas") {
-    if (!exact(body, ["guildId", "actorId"]) || body.guildId !== guildId) return denied;
-    return { ok: true, areas: await bridge.getVisibleAreas(actorId, signal) };
+    const { existing = [] } = body;
+    const area = (value: unknown): value is ExistingArea =>
+      record(value) &&
+      isId(value.channelId) &&
+      (value.parentId === undefined
+        ? exact(value, ["channelId"])
+        : isId(value.parentId) && exact(value, ["channelId", "parentId"]));
+    if (
+      body.guildId !== guildId ||
+      !exact(
+        body,
+        body.existing === undefined ? ["guildId", "actorId"] : ["guildId", "actorId", "existing"],
+      ) ||
+      !Array.isArray(existing) ||
+      existing.length > 32 ||
+      !existing.every(area)
+    )
+      return denied;
+    return { ok: true, areas: await bridge.getVisibleAreas(actorId, signal, existing) };
   }
   if (
     !record(source) ||

@@ -98,7 +98,7 @@ export function recruitmentCard(result: unknown, enabled: readonly GameCode[], t
       },
     ],
   };
-  return { body, join, expires: recruitUntil * 1000, started: !!started };
+  return { body, join, expires: recruitUntil * 1000, started: !!started, game };
 }
 
 // 复用常驻面板的独占绑定与原位更新，按房间另用 .recruit 文件。只保留位置、消息和房间引用。
@@ -114,7 +114,8 @@ export function recruitment<Result>(
   const allowed = (offer: Offer) =>
     !stop.aborted &&
     ports.allowsGuild(guildId) &&
-    !!recruitAllowed?.(offer.channelId, offer.parentId);
+    // 新发须核对区域。已发卡片的有效性由房间端按原区和招募版本核实。
+    (!!offer.message || !!recruitAllowed?.(offer.channelId, offer.parentId));
   function binding(offer: Offer) {
     return panelBinding(directory, app, guildId, rest, undefined, offer);
   }
@@ -229,6 +230,7 @@ export function recruitment<Result>(
     if (!offer.message) {
       if (!nonce || !isId(nonce) || next.started) return release(offer);
       if ((await slot.read(channelId)) !== undefined) throw Error("需核对原招募卡");
+      if (!recruitAllowed?.(channelId, parentId, next.game)) return release(offer);
       await slot.publish(channelId, nonce, next.body);
       const message = await slot.read(channelId);
       if (!message) throw Error("未能确认招募消息");
@@ -352,18 +354,5 @@ export function recruitment<Result>(
     if (op === "rules" && version === undefined) return { op, game };
     return;
   }
-  async function refreshArea(source: Place, includeChildren: boolean) {
-    await ready;
-    for (const offer of active.values()) {
-      if (
-        (offer.channelId === source.channelId &&
-          (offer.parentId === source.parentId || (includeChildren && !source.parentId))) ||
-        (includeChildren &&
-          !source.parentId &&
-          (source.channelId === guildId || offer.parentId === source.channelId))
-      )
-        void queue(offer);
-    }
-  }
-  return { decode, update, refreshArea };
+  return { decode, update };
 }

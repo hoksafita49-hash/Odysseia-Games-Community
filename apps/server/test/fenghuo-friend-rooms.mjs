@@ -102,12 +102,17 @@ async function fixture({ factory } = seven) {
     // 同一七款服务上旧网页尝试打开，不得提前消费新网页的入口。
     const legacy = (game) => game !== "fh5" && game !== "fh8";
     assert((await entry.take(key, actors[i], false, legacy)) === null);
-    const tickets = await Promise.all([entry.take(key, actors[i]), entry.take(key, actors[i])]);
+    const tickets = await Promise.all([
+      entry.take(key, actors[i], false, undefined, directory),
+      entry.take(key, actors[i], false, undefined, directory),
+    ]);
     const valid = tickets.filter(Boolean);
     assert.equal(valid.length, 1);
     const [ticket] = valid;
     assert.equal(ticket.game, reply.game);
-    assert(await directory.claim(players[i], ticket, () => entry.valid(ticket, actors[i])));
+    assert(
+      await directory.claim(players[i], ticket, () => entry.valid(ticket, actors[i], directory)),
+    );
   }
   async function ready(i, disabled = false) {
     const { roomId, gameId, readyEpoch } = view(i);
@@ -143,7 +148,7 @@ async function fixture({ factory } = seven) {
   };
 }
 
-test("七款按区域过滤菜单，关闭烽火三国只清本款五八人招募，保留象棋与私人桌", async () => {
+test("七款按区域过滤菜单，关闭烽火三国仍保留五八人原招募，保留象棋与私人桌", async () => {
   const t = await fixture();
   for (const [i, game] of ["fh5", "fh8", "x1"].entries()) {
     const created = await t.call("create", i, { game, recruit: true });
@@ -165,9 +170,23 @@ test("七款按区域过滤菜单，关闭烽火三国只清本款五八人招�
     for (const op of ["create", "quick", "friends"])
       assert.equal((await t.call(op, 5, { game })).status, "forbidden");
   }
-  assert.equal((await t.call("releaseClosed", 6, { game: "fh5" })).released, 2);
-  assert.equal((await t.call("releaseClosed", 6, { game: "fh8" })).released, 0);
-  for (const i of [0, 1]) assert.equal((await t.call("mine", i)).status, "no_room");
+  for (const [i, game] of ["fh5", "fh8"].entries()) {
+    assert.equal((await t.call("releaseClosed", 6, { game })).status, "forbidden");
+    const original = await t.call("mine", i);
+    assert.equal(original.game, game);
+    const teamId = original.teamId;
+    const card = await t.call("recruitState", 6, { teamId });
+    assert(card.recruitVersion);
+    const joined = await t.call("publicJoin", 6 + i, {
+      teamId,
+      game,
+      recruitVersion: card.recruitVersion,
+    });
+    await t.claim(6 + i, joined);
+    assert.equal(t.view(6 + i).roomId, teamId);
+    assert.equal((await t.call("teamDisband", 6 + i, { teamId, game })).status, "not_host");
+    assert.equal((await t.call("teamDisband", i, { teamId, game })).status, "ok");
+  }
   assert.equal((await t.call("mine", 2)).game, "x1");
   assert.equal((await t.call("mine", 3)).teamId, original.teamId);
   assert.equal(
@@ -298,10 +317,10 @@ for (const [game, other, size] of [
     assert(members.every((i) => t.view(i).gameId === started.gameId));
     assert.equal(t.events.filter((e) => e.gameId).length, 1);
     t.close("fh5", "fh8");
-    assert.equal((await t.call("releaseClosed", 9, { game: "fh5" })).released, 0);
+    assert.equal((await t.call("releaseClosed", 9, { game: "fh5" })).status, "forbidden");
     assert.equal((await t.call("teamDisband", 0, { teamId, game })).status, "occupied");
     assert.equal((await t.call("teamLeave", 1, { teamId, game })).status, "occupied");
-    assert.equal((await t.call("dismissRecruitment", 9, {})).released, 0);
+    assert.equal((await t.call("dismissRecruitment", 9, {})).status, "forbidden");
     assert.equal((await t.call("mine", 0)).teamId, teamId);
     assert(members.every((i) => t.view(i).gameId === started.gameId));
   });

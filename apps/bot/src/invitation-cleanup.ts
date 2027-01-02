@@ -144,7 +144,8 @@ export function invitationCleanup<Result>(
       const revision = ports.entryRevision?.();
       if (revision === null) return schedule(item, 15_000);
       const live: Dispatch[] = [];
-      if (ports.recruitAllowed?.(channelId, parentId)) {
+      // 只复核本 Bot 已投递的邀请。区域关闭后，仍在招募的预留席由房间端判定。
+      if (ports.recruitAllowed) {
         const signal = AbortSignal.any([stop, AbortSignal.timeout(8000)]);
         for (const recipient of targets) {
           const result = await ports.game.request(
@@ -189,8 +190,7 @@ export function invitationCleanup<Result>(
           return forget(item);
         }
         // 私信和单人频道邀请只会整张失效。多人卡移除已回应的目标，不重新通知其余成员。
-        if (channelId !== dest || !ports.recruitAllowed?.(channelId, parentId))
-          return schedule(item, 1000);
+        if (channelId !== dest) return schedule(item, 1000);
         const { content, embeds, components } = batchCard(live, sender, item.nonce);
         const body = { content, embeds, components, allowed_mentions: { parse: [] } };
         await binding.refresh(dest, id, body);

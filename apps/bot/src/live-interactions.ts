@@ -232,7 +232,7 @@ export function liveInteractions<Result>(
           rest,
           stop,
           track,
-          tableControls(ports, panels, offers, payload, stop),
+          tableControls(ports, panels, payload, stop),
           ports.enabledGames,
         )
       : undefined;
@@ -299,7 +299,7 @@ export function liveInteractions<Result>(
         ids.get(data.name) === data.id) ||
         ((event.type === 3 || event.type === 5) &&
           typeof data.custom_id === "string" &&
-          /^(ms|mr|mn):/.test(data.custom_id)))
+          /^(ms|mr|mn|ma):/.test(data.custom_id)))
     ) {
       await mini({ id, token, actor, channel, member, event, data });
       return;
@@ -471,13 +471,6 @@ export function liveInteractions<Result>(
           signal,
           rest,
         );
-        if (
-          post === "close" &&
-          response &&
-          "closedArea" in response &&
-          response.closedArea === channel
-        )
-          await mini?.close(channel, actor, id);
         return payload(response ?? notice("denied", denied), ports.origin);
       }
       if (!intent || (intent.game !== undefined && !ports.enabledGames.includes(intent.game)))
@@ -509,9 +502,15 @@ export function liveInteractions<Result>(
       if (!area || signal.aborted || (area.channelType === 15 && op !== "admin"))
         return notice("denied", denied);
       const { entry, channelType, proof } = area;
+      // 仅接受原招募版本、受邀回执或本人的既有组队操作。房间服务再次核实绑定。
+      const existingRecruitment =
+        (op === "publicJoin" && !!intent.teamId && !!intent.recruitVersion) ||
+        op === "join" ||
+        ["mine", "team", "teamDisband", "teamLeave", "enter", "withdraw"].includes(op);
       // 观战沿用已有玩家资格。开关另由房间服务核实房主、原房与开局状态。
       const auth: Authorization = {
         ...entry,
+        ...(existingRecruitment ? { existingRecruitment: true } : {}),
         channelType,
         proof,
         op: watching ? "spectate" : watchSetting(op) ? "team" : op,
@@ -584,7 +583,11 @@ export function liveInteractions<Result>(
       const checkPair =
         isFenghuo(intent.game) && !["game", "rules", "browse", "watchList", "friends"].includes(op);
       const checkDm = op === "inviteMany" && intent.delivery === "dm";
-      if (!direct && (checkPair || checkDm)) {
+      // 关闭后新面板可能没有原游戏。仅此时由房间服务按原招募核实游戏与双规格。
+      const closed =
+        existingRecruitment &&
+        ports.recruitAllowed?.(channel, auth.parentId, intent.game) === false;
+      if (!direct && ((checkPair && !closed) || checkDm)) {
         const panel = await ports.game.request(
           { ...entry, ...snapshot, op: "panel", interactionId: id },
           signal,
@@ -645,8 +648,6 @@ export function liveInteractions<Result>(
           signal,
           rest,
         );
-        if (query?.view === "target" && "closedArea" in result && result.closedArea === query.id)
-          await mini?.close(query.id, actor, id);
         signal.throwIfAborted();
         return payload(result, ports.origin);
       }
@@ -692,7 +693,14 @@ export function liveInteractions<Result>(
         if (direct) {
           if (direct.keep) return notice("done", "已取消换桌，原席不变。");
           const panel = await ports.game.request(
-            { ...entry, ...snapshot, op: "panel", interactionId: id },
+            {
+              ...entry,
+              ...snapshot,
+              ...(closed
+                ? { op: "inviteState" as const, inviteId: card.inviteRef }
+                : { op: "panel" as const }),
+              interactionId: id,
+            },
             signal,
           );
           if (
@@ -701,7 +709,7 @@ export function liveInteractions<Result>(
             panel.siteClosed ||
             !Array.isArray(panel.features) ||
             !panel.features.includes("dm") ||
-            (checkPair && !hasFenghuo(panel.games)) ||
+            (checkPair && (!hasFenghuo(panel.games) || (closed && panel.game !== intent.game))) ||
             (editingDirect && !panel.features.includes("switch")) ||
             stale() ||
             signal.aborted
@@ -913,7 +921,7 @@ export function liveInteractions<Result>(
       notice(
         "failed",
         post
-          ? "暂时无法核对本帖设置，请稍后使用 /游戏设置 开放状态 查询。"
+          ? "暂时无法核对本帖设置，请稍后使用 /游戏设置 查询。"
           : card?.op === "sendInvite"
             ? "无法确认发送结果，请先核对当前位置。不会自动重发或改用私信。"
             : intent?.op === "admin"

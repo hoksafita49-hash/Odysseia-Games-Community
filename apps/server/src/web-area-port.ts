@@ -118,13 +118,26 @@ export function webPort(guildId: string, title: string, call: Call): AreaPort {
   }
   return {
     via: ["channel", "dm"],
-    async visible(actorId, signal) {
+    async visible(actorId, signal, existing) {
       if (!id(actorId)) return [];
-      const reply = await post("/areas", { guildId, actorId }, () => !signal.aborted, signal);
-      if (!reply || !Array.isArray(reply.areas)) throw Error("暂时无法读取游戏区域");
+      const closed = (existing ?? [])
+        .filter((r) => r.guildId === guildId)
+        .map(({ channelId, parentId }) => ({ channelId, ...(parentId ? { parentId } : {}) }));
+      // 分批满足本机接口的消息大小限制。关闭前已招募的原帖仍须由 Bot 复核真实可见性。
+      const areas: unknown[] = [];
+      for (let i = 0; i < Math.max(1, closed.length); i += 32) {
+        const reply = await post(
+          "/areas",
+          { guildId, actorId, ...(closed.length ? { existing: closed.slice(i, i + 32) } : {}) },
+          () => !signal.aborted,
+          signal,
+        );
+        if (!reply || !Array.isArray(reply.areas)) throw Error("暂时无法读取游戏区域");
+        areas.push(...reply.areas);
+      }
       const visible: VisibleArea[] = [];
       const ids = new Set<string>();
-      for (const area of reply.areas) {
+      for (const area of areas) {
         if (
           !object(area) ||
           area.guildId !== guildId ||

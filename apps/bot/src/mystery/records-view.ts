@@ -1,6 +1,22 @@
+import {
+  categories,
+  colors,
+  duration,
+  type Field,
+  field,
+  funFacts,
+  profileCards,
+  type RecordIdentity,
+  ratio,
+  serverFacts,
+} from "./records-cards.js";
+import { bar, member, palette } from "./visual.js";
+
+export { recordIdentity } from "./records-cards.js";
+
 import type { PlayerRecord, RecordScope, Records } from "./records.js";
-import { type DevilItem, fresh, items, type RecordGame } from "./records.js";
-import { titleGuide } from "./records-guide.js";
+import { type DevilItem, fresh, items } from "./records.js";
+import { guide } from "./records-guide.js";
 
 const labels = { duel: "死斗", devil: "恶魔轮盘", pressure: "加压轮盘", all: "跨游戏综合" };
 const scopes = ["duel", "devil", "pressure", "all"] as const;
@@ -10,11 +26,13 @@ type Metric = {
   value: (p: PlayerRecord) => number | null;
   format?: (v: number) => string;
   last?: string;
+  threshold?: { get: (p: PlayerRecord) => number; min: number };
 };
 function metric(name: string, title: string, get: (p: PlayerRecord) => number, min = 1): Metric {
   return {
     name,
     title,
+    threshold: { get, min },
     value: (p) => {
       const value = get(p);
       return value >= min ? value : null;
@@ -325,62 +343,79 @@ export function recordProfile(book: Records, user: string, scope: RecordScope = 
   }
   return sections.join("\n\n");
 }
-export type RecordKind = "profile" | "board" | "statistics";
-const menus: Record<RecordKind, string> = {
-  profile: "成员战绩",
-  board: "历史排行榜",
-  statistics: "全服统计",
+
+const kinds = ["profile", "board", "statistics", "exclusive", "achievements", "fun"] as const;
+export type RecordKind = (typeof kinds)[number];
+export function isRecordKind(kind: unknown): kind is RecordKind {
+  return kinds.some((k) => k === kind);
+}
+
+const units: Record<string, string> = {
+  胜场: "胜",
+  最长连胜: "连胜",
+  连平: "轮",
+  无伤胜场: "胜",
+  有效治疗: "点",
+  冠军次数: "冠",
+  参与场次: "场",
+  开枪次数: "枪",
+  加压塞入子弹数: "发",
+  最高直面子弹数: "发",
+  存活场次: "场",
+  全能: "胜",
+  单日三胜: "天",
+  同桌人数: "人",
+  赐名: "人",
 };
-function statistics(book: Records, scope: RecordScope) {
-  const players = Object.values(book.players);
-  const lines = ["**本服历史统计**"];
-  if (scope === "all") lines.push(`不同参与人数 ${players.filter((p) => played(p) > 0).length}`);
-  for (const game of ["duel", "devil", "pressure"] as RecordGame[]) {
-    if (scope !== "all" && scope !== game) continue;
-    const sum = (get: (p: PlayerRecord) => number) => players.reduce((n, p) => n + get(p), 0);
-    // 每局只有一名发起人，平局也照计。不同席位数的房间不可用参赛人次直接求和。
-    const count = sum((p) => p[game].started);
-    const users = players.filter((p) => p[game].games).length;
-    lines.push(`**${labels[game]}**　有效 ${count} 局 · ${users} 位成员`);
-    if (game === "duel")
-      lines.push(
-        `平拳 ${sum((p) => p.duel.ties) / 2} 轮 · 超时 ${sum((p) => p.duel.timeouts)} 轮 · 零封 ${sum((p) => p.duel.sweeps)} · 翻盘 ${sum((p) => p.duel.comebacks)}`,
-      );
-    if (game === "devil")
-      lines.push(
-        `认输 ${sum((p) => p.devil.quits)} · 有效治疗 ${sum((p) => p.devil.healed)} · 无伤胜场 ${sum((p) => p.devil.perfect)}`,
-      );
-    if (game === "pressure")
-      lines.push(
-        `平局 ${count - sum((p) => p.pressure.wins)} · 主动退出 ${sum((p) => p.pressure.quits)} · 中弹 ${sum((p) => p.pressure.hits)} · 哑弹 ${sum((p) => p.pressure.duds)} · 退出后锁名累计 ${minutes(sum((p) => p.pressure.clown))}`,
-      );
-    else
-      lines.push(
-        `主动选择禁言 ${sum((p) => p[game].selected)} · 系统默认裁决 ${sum((p) => p[game].automatic)} · 成功赐名 ${sum((p) => p[game].renames)}`,
-      );
-    lines.push(
-      `实际禁言 ${sum((p) => p[game].muteCount)} 次 · 累计 ${minutes(sum((p) => p[game].muted))}`,
-    );
+function score(m: Metric, value: number) {
+  if (m.format === minutes) return duration(value);
+  if (m.last) return `${luck(value)} 点`;
+  return m.format?.(value) ?? `${value} ${units[m.name] ?? "次"}`;
+}
+function progress(m: Metric, p: PlayerRecord, scope: RecordScope) {
+  if (m.last) return `开枪 ${p.pressure.shots} / 10 次，按期望中弹数减实际中弹数排名`;
+  if (m.name === "胜率" && (scope === "duel" || scope === "devil")) {
+    const t = p[scope];
+    return `有效对局 ${t.games} / 20 场　·　不同对手 ${t.rivals} / 5 人`;
   }
-  return lines.join("\n");
+  if (m.name === "同桌人数")
+    return `对手 ${p.met} / 5 人　·　参与 ${scopes.filter((s) => s !== "all" && p[s].games).length} / 3 款`;
+  if (m.name === "全能")
+    return `各需 1 胜　·　死斗 ${p.duel.wins}　恶魔 ${p.devil.wins}　加压 ${p.pressure.wins}`;
+  const { get, min } = m.threshold ?? { get: () => 0, min: 1 };
+  return `${m.name} ${score(m, get(p))}　·　至少 ${score(m, min)}`;
 }
 
-function profilePage(book: Records, subject: string, scope: RecordScope) {
-  const p = book.players[subject] ?? fresh();
-  const held = titles(book, scope, subject, p);
-  const earned = achievements(p, scope);
-  const exclusive = boards[scope].flatMap((m) =>
-    m.last ? [m.title, m.last] : m.title ? [m.title] : [],
-  );
-  return [
-    `**${labels[scope]} · <@${subject}> 的历史战绩**`,
-    overview(p, scope),
-    "✅ 已获得　🔒 未获得",
-    titleGuide(scope, exclusive, achievements(p, scope, true), [...held, ...earned]),
-  ].join("\n");
+function achievementProgress(title: string, p: PlayerRecord) {
+  const { duel: d, devil: v, pressure: t } = p;
+  const thresholds: Record<string, [number, number]> = {
+    初来乍打: [d.wins, 1],
+    一只手数不过来: [d.longest, 6],
+    第一张收据: [v.wins, 1],
+    初次上膛: [t.games, 1],
+    常客: [t.games, 10],
+    百枪老兵: [t.shots, 100],
+    和平主义者: [t.peaceful, 5],
+    三冠王: [t.wins, 3],
+    老兵不死: [t.survived, 5],
+    向死而生: [t.hits, 10],
+    赌徒: [t.loads, 25],
+    次品鉴定师: [t.duds, 10],
+    拆弹专家: [t.unloads, 10],
+    玉石俱焚: [t.riposteKills, 5],
+    三种输法: [[d.swept, v.beaten, t.hits].filter(Boolean).length, 3],
+  };
+  const n = thresholds[title];
+  if (n) return `${bar(n[0], n[1], 6)}　${n[0]} / ${n[1]}`;
+  if (title === "一小时监禁") return `${bar(t.muted, 3600, 6)}　${duration(t.muted)} / 1 小时`;
+  if (title === "一个都没落下" || title === "没有短板")
+    return `⚔️ ${d.wins} 胜　🎲 ${v.wins} 胜　🔫 ${t.wins} 冠`;
+  if (title === "挨桌坐坐" || title === "本服常住人口")
+    return `${played(p)} 局　·　⚔️ ${d.games}　🎲 ${v.games}　🔫 ${t.games}`;
+  return "";
 }
 
-type Button = { type: 2; style: 2; custom_id: string; label: string };
+type Button = { type: 2; style: 1 | 2; custom_id: string; label: string; disabled: boolean };
 type Selector = {
   type: 3;
   custom_id: string;
@@ -388,7 +423,16 @@ type Selector = {
   options: { label: string; value: string; default: boolean }[];
 };
 type Row = { type: 1; components: (Button | Selector)[] };
-/** 仅供原查询者的私密交互。榜号占末两位，前部为从零起算的分页偏移。 */
+type Embed = {
+  author: RecordIdentity;
+  title: string;
+  color: number;
+  description: string;
+  fields: Field[];
+  footer: { text: string };
+};
+
+// 仅供查询者私密回复。沿用旧榜号，末两位是榜号或筛选号，高位是从零起的页码。
 export function recordPage(
   book: Records,
   viewer: string,
@@ -396,47 +440,201 @@ export function recordPage(
   scope: RecordScope,
   kind: RecordKind,
   index: number,
+  identity: RecordIdentity = { name: "成员档案" },
 ) {
-  const make = (game: RecordScope, mode: RecordKind, n: number) =>
-    `mr:${viewer}:${subject}:${game}:${mode}:${n}`;
-  const button = (label: string, custom_id: string): Button => ({
+  const personal = kind !== "statistics" && kind !== "board";
+  const components: Row[] = [];
+  const embed: Embed = {
+    author: identity,
+    title: "",
+    color: colors[scope],
+    description: "",
+    fields: [],
+    footer: { text: "全服历史累计 · 仅你可见" },
+  };
+  const result = {
+    content: personal ? `-# ${member(subject)} · 仅你可见` : "-# 全服历史数据 · 仅你可见",
+    embeds: [embed],
+    components,
+  };
+  const make = (g: RecordScope, k: RecordKind, n: number) =>
+    `mr:${viewer}:${subject}:${g}:${k}:${n}`;
+  const button = (
+    label: string,
+    k: RecordKind,
+    n = 1,
+    g: RecordScope = scope,
+    active = false,
+  ): Button => ({
     type: 2,
-    style: 2,
     label,
-    custom_id,
+    custom_id: make(g, k, n),
+    style: active ? 1 : 2,
+    disabled: active,
   });
-  const components: Row[] = [
-    {
-      type: 1,
-      components: scopes.filter((g) => g !== scope).map((g) => button(labels[g], make(g, kind, 1))),
-    },
-    {
-      type: 1,
-      components: (Object.keys(menus) as RecordKind[])
-        .filter((k) => k !== kind)
-        .map((k) => button(menus[k], make(scope, k, 1))),
-    },
-  ];
-  if (kind === "profile") return { content: profilePage(book, subject, scope), components };
-  if (kind === "statistics") return { content: statistics(book, scope), components };
+  const row = (...buttons: Button[]) => components.push({ type: 1, components: buttons });
   const key = index > 0 ? index % 100 : 1;
-  const m = boards[scope][key - 1];
-  if (!m || !Number.isSafeInteger(index)) return { content: "请选择有效的榜单。", components };
-  const rows = rankings(book, scope, m);
-  const pages = Math.max(1, Math.ceil(rows.length / 10));
-  const page = Math.min(pages, Math.max(1, Math.floor(index / 100) + 1));
-  const options = boardNames(scope).map((label, i) => ({
-    label,
-    value: String(i + 1),
-    default: i + 1 === key,
-  }));
-  components.push({
-    type: 1,
-    components: [{ type: 3, custom_id: make(scope, kind, 0), placeholder: "切换榜单", options }],
-  });
-  const pager: Button[] = [];
-  if (page > 1) pager.push(button("上一页", make(scope, kind, (page - 2) * 100 + key)));
-  if (page < pages) pager.push(button("下一页", make(scope, kind, page * 100 + key)));
-  if (pager.length) components.push({ type: 1, components: pager });
-  return { content: recordBoard(book, scope, key, page, viewer, rows), components };
+  const offset = Math.max(0, Math.floor(index / 100));
+  const album = kind === "exclusive" || kind === "achievements";
+  const filter = album && key >= 1 && key <= 3 ? key : 1;
+  const paginate = (page: number, pages: number, id: number) => {
+    if (pages <= 1) return;
+    row(
+      ...(page > 0 ? [button("◀ 上一页", kind, (page - 1) * 100 + id)] : []),
+      ...(page + 1 < pages ? [button("下一页 ▶", kind, (page + 1) * 100 + id)] : []),
+    );
+  };
+  if (kind !== "fun")
+    row(
+      ...(["all", "duel", "devil", "pressure"] as const).map((g) =>
+        // 已选控件也要有独立编号，避免与返回首页或筛选键重名。
+        button(categories[g], kind, g === scope ? 99 : filter, g, g === scope),
+      ),
+    );
+  const home = button("🏠 个人战绩", "profile");
+  const stats = button("📈 本服统计", "statistics");
+  const rank = button("🏆 排行榜", "board");
+  const collection = button("🎖️ 称号册", "achievements");
+  if (kind === "statistics") {
+    embed.title = `📊 本服统计 · ${categories[scope]}`;
+    Object.assign(embed, serverFacts(book, scope));
+    embed.footer.text = "进度条为该游戏占全服总局数的比例";
+    row(home, rank);
+    return result;
+  }
+  if (kind === "board") {
+    const m = boards[scope][key - 1];
+    if (!m || !Number.isSafeInteger(index)) {
+      embed.title = "请选择有效的榜单。";
+      row(home, rank);
+      return result;
+    }
+    const rows = rankings(book, scope, m);
+    const pages = Math.max(1, Math.ceil(rows.length / 10));
+    const page = Math.min(pages - 1, offset);
+    const start = page * 10;
+    const own = rows.findIndex((r) => r.id === viewer);
+    const mine = rows[own];
+    const medals = ["🥇", "🥈", "🥉"];
+    const lines = rows.slice(start, start + 10).map(({ id, value }, i) => {
+      const pos = start + i;
+      const line = `${medals[pos] ?? `#${pos + 1}`} ${member(id)}　·　${score(m, value)}`;
+      return pos === 0 ? `**${line}**` : line;
+    });
+    embed.color = palette.gold;
+    embed.title = `🏆 ${categories[scope]} · 历史${m.name}榜`;
+    embed.description = lines.join("\n") || "榜首的椅子还没坐热。来拿下第一笔纪录？";
+    embed.fields.push(
+      mine
+        ? field(
+            `📍 你的排名　#${own + 1} / ${rows.length}`,
+            `当前成绩　**${score(m, mine.value)}**`,
+          )
+        : field("📍 你还未上榜 · 门槛与进度", progress(m, book.players[viewer] ?? fresh(), scope)),
+    );
+    embed.footer.text = `第 ${page + 1} / ${pages} 页　·　${m.name === "全能" ? "取三款最低胜场" : m.last ? "运气值为期望中弹数减实际中弹数" : "每页 10 人"}`;
+    const options = boardNames(scope).map((name, i) => ({
+      label: `${name}榜`,
+      value: String(i + 1),
+      default: key === i + 1,
+    }));
+    components.push({
+      type: 1,
+      components: [
+        { type: 3, custom_id: make(scope, kind, 0), placeholder: "切换排行榜", options },
+      ],
+    });
+    paginate(page, pages, key);
+    row(home, stats);
+    return result;
+  }
+  const p = book.players[subject] ?? fresh();
+  if (kind === "fun") {
+    embed.title = "📊 趣味统计";
+    embed.color = palette.purple;
+    embed.fields = funFacts(p);
+    embed.description = embed.fields.length
+      ? "从真实战绩里，捞出几条有意思的记录。"
+      : "还没攒够这类趣闻，等下一局再来看看。";
+    row(home, rank, collection);
+    return result;
+  }
+  const showTotals = scope === "all" || album;
+  const held = showTotals ? scopes.flatMap((g) => titles(book, g, subject, p)) : [];
+  const earned = showTotals ? scopes.flatMap((g) => achievements(p, g)) : [];
+  const total = `👑 当前独占 **${held.length} / 31**　·　🎖️ 已获成就 **${earned.length} / 42**\n${bar(earned.length, 42)}　${ratio(earned.length, 42)}`;
+  if (album) {
+    const unique = kind === "exclusive";
+    const owned = unique ? held : earned;
+    const names = unique
+      ? boards[scope].flatMap((m) => (m.last ? [m.title, m.last] : m.title ? [m.title] : []))
+      : achievements(p, scope, true);
+    const matches = names.filter((name) => filter === 1 || owned.includes(name) === (filter === 2));
+    const pages = Math.max(1, Math.ceil(matches.length / 4));
+    const page = Math.min(offset, pages - 1);
+    embed.title = `${unique ? "👑 独占称号" : "🎖️ 成就称号"} · ${categories[scope]}收藏册`;
+    embed.description = total;
+    embed.color = unique ? palette.gold : palette.purple;
+    for (const title of matches.slice(page * 4, page * 4 + 4)) {
+      const entry = guide[title];
+      if (!entry) continue;
+      const [icon, intro, condition] = entry;
+      const m = unique
+        ? boards[scope].find((item) => item.title === title || item.last === title)
+        : undefined;
+      const value = m?.value(p);
+      const info = m
+        ? value === null || value === undefined
+          ? progress(m, p, scope)
+          : `当前成绩　${score(m, value)}`
+        : achievementProgress(title, p);
+      const state = owned.includes(title) ? (unique ? "👑 当前独占" : "✅ 已获得") : "🔒 未获得";
+      embed.fields.push(
+        field(
+          `${icon} ${title}　·　${state}`,
+          `> ${intro}`,
+          `获取条件　${condition}`,
+          ...(info ? [info] : []),
+        ),
+      );
+    }
+    if (!matches.length) embed.description += "\n\n当前筛选下还没有称号。试试切换分类。";
+    const tip =
+      scope === "duel"
+        ? "技巧纪录要求每轮双方均出拳"
+        : scope === "devil"
+          ? "特殊胜利须双方手动行动、赢家无自动行动且对手未认输"
+          : unique
+            ? "随当前排名更新"
+            : "达成后永久保留";
+    embed.footer.text = `第 ${page + 1} / ${pages} 页 · ${tip}`;
+    const alternate = unique ? "achievements" : "exclusive";
+    row(button(unique ? "🎖️ 成就称号" : "👑 独占称号", alternate, filter), home);
+    row(
+      ...["全部", "已获得", "未获得"].map((s, i) =>
+        button(s, kind, filter === i + 1 ? 98 : i + 1, scope, filter === i + 1),
+      ),
+    );
+    paginate(page, pages, filter);
+    return result;
+  }
+  const detail = index === 2;
+  embed.title = scope === "all" ? "🏆 小游戏档案" : `${categories[scope]} · 个人战绩`;
+  if (scope === "all") {
+    embed.description = `🎮 累计参与 **${played(p)} 局**　·　🏅 胜场及冠军 **${p.duel.wins + p.devil.wins + p.pressure.wins} 次**\n${total}`;
+  } else {
+    const s = p[scope];
+    embed.description = `🎮 **${s.games} 场**　·　${s.wins} ${scope === "pressure" ? "冠" : `胜　·　${s.losses} 负`}　·　${scope === "pressure" ? "夺冠率" : "胜率"} **${ratio(s.wins, s.games)}**`;
+  }
+  embed.fields = profileCards(p, scope, detail);
+  if (!detail && scope === "all")
+    embed.fields.push(field("👑 当前独占", held.join("　·　") || "暂无独占称号"));
+  embed.footer.text = detail ? "详细数据 · 2 / 2" : "战绩概览 · 1 / 2";
+  row(
+    button(detail ? "◀ 概览" : "详细数据 ▶", "profile", detail ? 1 : 2),
+    rank,
+    collection,
+    button("📊 趣味统计", "fun"),
+  );
+  return result;
 }

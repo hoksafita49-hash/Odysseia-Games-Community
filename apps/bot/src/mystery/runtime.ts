@@ -12,11 +12,13 @@ import {
 } from "./access.js";
 import { parseMystery } from "./commands.js";
 import { effects } from "./effects.js";
+import { management } from "./management.js";
 import { messages } from "./messages.js";
 import { recordPage } from "./records.js";
+import { isRecordKind, recordIdentity } from "./records-view.js";
 import { rooms } from "./room.js";
 import { type AreaStore, byName, settings, type Table } from "./settings.js";
-import { soloResult } from "./solo.js";
+import { soloFailure, soloResult, soloTutorial } from "./solo.js";
 import { openStore } from "./store.js";
 
 type Context = {
@@ -82,10 +84,8 @@ function createMystery(
     return !!proof && player(await currentRoles(rest, proof));
   }
   const game = rooms(store, fx, cards, eligible);
-  const configure = settings(store, areas, rest, stop, table, enabled, async (channel) => {
-    const r = state.rooms[channel];
-    if (r && !r.match) await cards.discard(channel, r);
-  });
+  const configure = settings(store, areas, rest, stop, table, enabled);
+  const desk = management(store, areas, rest, configure, table, enabled);
   async function handle(ctx: Context) {
     const { actor: user, channel, event, data, id, member } = ctx;
     const cmd = event.type === 2 ? parseMystery(data) : undefined;
@@ -104,22 +104,16 @@ function createMystery(
     );
     if (!proof) return "无法确认本区访问权限。";
     const now = Date.now();
-    if (cmd && data.name !== "神秘小游戏") {
-      return configure(
-        {
-          ...proof.entry,
-          proof: proof.proof,
-          channelType: proof.channelType,
-          op: "areas",
-          roleIds: roles,
-        },
-        id,
-        data.name === "游戏管理",
-        manager,
-        developer,
-        cmd.name,
-        v,
-      );
+    if ((cmd && data.name !== "神秘小游戏") || desk.component(ctx)) {
+      const entry = {
+        ...proof.entry,
+        proof: proof.proof,
+        channelType: proof.channelType,
+        op: "areas" as const,
+        roleIds: roles,
+      };
+      if (!cmd || cmd.name === "首页") return desk.respond(ctx, entry, manager, developer);
+      return configure(entry, id, data.name === "游戏管理", manager, developer, cmd.name, v);
     }
     if (!player(roles)) return "需要本服玩家身份组。";
     const area = accessArea(await areas.read(), channel, proof.proof.ancestorIds[0]);
@@ -154,14 +148,22 @@ function createMystery(
           typeof msg.flags !== "number" ||
           !(msg.flags & 64) ||
           (scope !== "all" && scope !== "duel" && scope !== "devil" && scope !== "pressure") ||
-          (kind !== "profile" && kind !== "board" && kind !== "statistics")
+          !isRecordKind(kind)
         )
           return "此查询不可用。";
         const number = Number(
           data.component_type === 3 && Array.isArray(data.values) ? data.values[0] : index,
         );
         if (!Number.isSafeInteger(number) || number < 0) return "无此页。";
-        return recordPage(state.book, user, subject, scope, kind, number);
+        return recordPage(
+          state.book,
+          user,
+          subject,
+          scope,
+          kind,
+          number,
+          recordIdentity(user, subject, member, data, event.message, guild),
+        );
       }
       if (!r || msg.id !== r.messages.at(-1) || data.component_type !== 2)
         return "这张卡片已失效。";
@@ -214,7 +216,7 @@ function createMystery(
     }
     if (!cmd) return "请检查子指令。";
     if (cmd.name === "帮助")
-      return "输入 /神秘小游戏 和游戏名即可参加。死斗猜拳和恶魔轮盘由胜者选择禁言或临时改名。加压轮盘中弹禁言，主动退出锁定 🤡，再次参赛完成一局可提前解除。每人和每个频道限一场多人小游戏，正式开局仅发起人进入同款全服冷却。战绩、统计和排行榜仅你可见。帖主或子区创建者可用 /游戏设置 开启。";
+      return "输入 /神秘小游戏 和游戏名即可参加。死斗猜拳和恶魔轮盘由胜者选择禁言或临时改名。加压轮盘中弹禁言，主动退出锁定 🤡，再次参赛完成一局可提前解除。每人和每个频道限一场多人小游戏，正式开局仅发起人进入同款全服冷却。战绩、统计和排行榜仅你可见。帖主或子区创建者可用 /游戏设置。";
     if (["战绩", "排行榜", "统计"].includes(cmd.name)) {
       if (!gameOpen(access, area, "mystery")) return "此处尚未开放神秘小游戏。";
       const subject = v.成员 ?? user;
@@ -226,6 +228,7 @@ function createMystery(
         "all",
         cmd.name === "战绩" ? "profile" : cmd.name === "统计" ? "statistics" : "board",
         1,
+        recordIdentity(user, subject, member, data, event.message, guild),
       );
     }
     const selected = byName(cmd.name);
@@ -246,23 +249,25 @@ function createMystery(
       return game.recruit(id, user, area, which, now, proof.channelType, v.对手);
     }
     if (game.occupied(user)) return "请先完成当前小游戏。";
-    if (which === "name" && !state.names.length) return "昵称库为空，请联系管理组。";
+    if (which === "name" && !state.names.length)
+      return soloFailure(which, id, user, "昵称库为空，请联系管理组。", true);
     const bit = which === "name" ? 1n << 27n : 1n << 40n;
     if (typeof event.app_permissions === "string" && !(BigInt(event.app_permissions) & bit))
-      return "Bot 缺少对应的改名或禁言权限，未扣冷却。";
+      return soloFailure(which, id, user, "Bot 缺少对应的改名或禁言权限，未扣冷却。");
     const minutes = Number(v.时间 ?? 5);
     const nick = which === "name" ? await fx.randomName(user).catch(() => undefined) : undefined;
     const ok =
       which === "mute" ? await fx.mute(user, minutes * 60, now).catch(() => false) : !!nick;
-    if (!ok) return "未确认生效，请检查权限、禁言或昵称锁。未扣冷却。";
+    if (!ok)
+      return soloFailure(which, id, user, "未确认生效，请检查权限、禁言或昵称锁。未扣冷却。");
     chargeCooldown(access, area, user, which, now);
     store.policy();
     const sent = await rest("POST", "/channels/" + channel + "/messages", {
-      ...soloResult(user, minutes, now + minutes * 60000, nick),
+      ...soloResult(user, minutes, now + minutes * 60000, nick, id),
       nonce: id,
       enforce_nonce: true,
     }).catch(() => null);
-    return sent ? "操作成功。" : "操作成功，频道回执未确认。";
+    return (sent ? "操作成功。" : "操作成功，频道回执未确认。") + (nick ? "\n" + soloTutorial : "");
   }
   // 仅本服小游戏写入串行。没有局、待清消息或限时效果时不保留定时器。
   let tail = Promise.resolve();
@@ -355,43 +360,43 @@ function createMystery(
   }
   stop.addEventListener("abort", () => clearTimeout(timer), { once: true });
   arm();
-  function close(channel: string, actorId: string, interactionId: string) {
-    return enqueue(async () => {
-      const current = await areas.read();
-      for (const [cid, r] of Object.entries(state.rooms)) {
-        if (
-          !r.match &&
-          (cid === channel || r.parentId === channel) &&
-          !gameOpen(access, accessArea(current, cid, r.parentId), r.game)
-        )
-          await cards.discard(cid, r);
-      }
-      await table(actorId, interactionId, accessArea(current, channel), "关闭");
-    });
-  }
   async function route(ctx: Context) {
     const { token, id, data, event } = ctx;
     const callback = "/interactions/" + id + "/" + token + "/callback";
     const modal =
       event.type === 3 && typeof data.custom_id === "string" && data.custom_id.endsWith(":rename");
+    if (desk.component(ctx)) {
+      const immediate = desk.check(ctx);
+      if (immediate) {
+        await rest("POST", callback, immediate);
+        return;
+      }
+    }
     const menu =
-      event.type === 3 && typeof data.custom_id === "string" && data.custom_id.startsWith("mr:");
+      desk.component(ctx) ||
+      (event.type === 3 && typeof data.custom_id === "string" && data.custom_id.startsWith("mr:"));
     if (!modal) await rest("POST", callback, menu ? { type: 6 } : { type: 5, data: { flags: 64 } });
-    const value = await enqueue(async () => {
+    const pending = await enqueue(async () => {
       if (state.recent.includes(id)) return "已收到，请勿重复操作。";
       state.recent.push(id);
       state.recent = state.recent.slice(-512);
       return handle(ctx);
     }).catch(() => "暂时无法确认结果，请核对最新消息。");
+    const value =
+      typeof pending === "function"
+        ? await pending().catch(() => "无法读取最新设置，请重开面板。")
+        : pending;
     if (value === null) return;
     const body = {
-      ...(typeof value === "string" ? { content: value, components: [] } : value),
+      ...(typeof value === "string"
+        ? { content: value, components: [], ...(menu ? { embeds: [] } : {}) }
+        : value),
       allowed_mentions: { parse: [] },
     };
     if (modal) await rest("POST", callback, { type: 4, data: { ...body, flags: 64 } });
     else await rest("PATCH", "/webhooks/" + app + "/" + token + "/messages/@original", body);
   }
-  return Object.assign(route, { close });
+  return route;
 }
 
 // 既有桌游入口不依赖小游戏存档。不可读时保留原件，拒绝小游戏写入。
@@ -401,14 +406,11 @@ export function mystery(...args: Parameters<typeof createMystery>) {
   } catch {
     const rest = args[4];
     process.stderr.write("小游戏存档不可用，小游戏暂停。\n");
-    return Object.assign(
-      async (ctx: Context) => {
-        await rest("POST", "/interactions/" + ctx.id + "/" + ctx.token + "/callback", {
-          type: 4,
-          data: { flags: 64, content: "小游戏暂时无法读取，请稍后重试。" },
-        });
-      },
-      { close: async (_channel: string, _actor: string, _interaction: string) => {} },
-    );
+    return async (ctx: Context) => {
+      await rest("POST", "/interactions/" + ctx.id + "/" + ctx.token + "/callback", {
+        type: 4,
+        data: { flags: 64, content: "小游戏暂时无法读取，请稍后重试。" },
+      });
+    };
   }
 }

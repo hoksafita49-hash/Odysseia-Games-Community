@@ -20,7 +20,7 @@ export function postInteractions(
     let parent: unknown;
     if (action === "denied") {
       const current = await store.read();
-      if (current.allowedIds.includes(parentId)) {
+      if (current.allowedIds.includes(parentId) && store.tableAllowed.canInherit(parentId)) {
         parent = await rest("GET", `/channels/${parentId}`);
         signal.throwIfAborted();
         if (record(parent) && parent.type === 0) {
@@ -80,15 +80,14 @@ export function postInteractions(
       ? "只有管理组或开发者可以解除排除。"
       : !allowed
         ? action === "close"
-          ? "已禁止新组局。进行中的对局仍可继续、重连和结算。"
+          ? "已禁止新组局。已有招募仍有效，进行中的对局可继续、重连和结算。"
           : owner && eligible
             ? "你可以直接开启本帖游戏。"
-            : "请联系帖主或子区创建者使用 /游戏设置 开启，类别选网页桌游。"
+            : "请联系帖主或子区创建者使用 /游戏设置，点击「开启桌游」。"
         : managed
           ? "由管理组控制，帖主不能自行关闭。使用 /桌游 面板 开始组局。"
-          : "使用 /桌游 面板 开始组局。帖主或子区创建者可用 /游戏设置 关闭，类别选网页桌游。";
+          : "使用 /桌游 面板 开始组局。帖主或子区创建者可用 /游戏设置，点击「关闭桌游」。";
     return {
-      ...(action === "close" && !allowed ? { closedArea: channelId } : {}),
       embeds: [
         {
           title: allowed ? "本帖游戏已开启" : "本帖游戏已关闭",

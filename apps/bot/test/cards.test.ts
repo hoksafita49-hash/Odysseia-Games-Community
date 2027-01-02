@@ -159,7 +159,7 @@ describe("好友内测卡片", () => {
     const admin = render({ op: "admin" }, { actions: ["publish"] });
     expect(admin).toMatchObject({ flags: 64 });
     expect(controls(admin)).toEqual([]);
-    expect(JSON.stringify(admin)).toContain("/游戏管理 发布面板");
+    expect(JSON.stringify(admin)).toContain("/游戏管理");
     expect(JSON.stringify(admin)).not.toMatch(/授权|身份组|互通|调账|金币|解散|维护/);
     expect(JSON.stringify(render({ op: "admin" }, {}))).not.toContain("发布面板");
     const paused = render(
@@ -365,6 +365,8 @@ describe("首阶段装配", () => {
       expect(text).toMatch(/逐一邀请/);
       expect(text).toMatch(/提前.*网页.*每位玩家.*准备/);
       expect(text).not.toContain("/游戏");
+      expect(text).toContain("「游戏设置」");
+      expect(text).not.toMatch(/自助开启|自助关闭/);
       expect(text).not.toMatch(/双方|炸弹猫|骗子酒馆/);
       expect(JSON.stringify(ports.render({ op: "help" }, ok))).not.toMatch(/斗地主|麻将/);
       expect(ports.decode({ component_type: 2, custom_id: "og:1:rules:d1" })).toBeUndefined();

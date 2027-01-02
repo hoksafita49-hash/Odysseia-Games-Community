@@ -43,7 +43,7 @@ type Option = {
   options?: readonly Option[];
 };
 
-function areaGroup(withForum: boolean): Option {
+export function areaGroup(withForum: boolean): Option {
   const action = (name: string, description: string): Option => ({
     type: 1,
     name,
@@ -205,7 +205,7 @@ async function syncCommands(
     const legacy = admin
       ? [...original, areaGroup(true)]
       : [...original, ...posts.map(([sub, text]) => ({ type: 1, name: sub, description: text }))];
-    const options = admin ? [...legacy, ...adminControls] : original;
+    const options = admin ? [] : original;
     const matches = all.filter((item) => item.name === name || (!admin && item.name === "游戏"));
     const current = matches[0];
     const rename = current?.name === "游戏";
@@ -213,7 +213,8 @@ async function syncCommands(
     const id = owned(current, active);
     const compatible =
       current?.description === description &&
-      (sameOptions(current.options, previous) ||
+      ((admin && sameOptions(current.options, [...legacy, ...adminControls])) ||
+        sameOptions(current.options, previous) ||
         sameOptions(current.options, legacy) ||
         (admin &&
           sameOptions(current.options, [
@@ -246,24 +247,39 @@ async function syncCommands(
       rename,
     };
   });
-  const extras = [mysteryCommand, settingsCommand].flatMap(({ name, description, options }) => {
-    const mini = all.filter((row) => row.name === name);
-    const current = mini[0];
-    const id = owned(current, name);
-    if (
-      current &&
-      (!id ||
-        mini.length !== 1 ||
-        all.some((row) => row !== current && row.id === id) ||
-        current.description !== description ||
-        !sameOptions(current.options, options))
-    )
-      throw conflict();
-    if (!current && mode === "verify") throw conflict();
-    return current || mode === "register"
-      ? [{ name, description, options, id, changed: !current, upgrade: false, rename: false }]
-      : [];
-  });
+  const extras = [mysteryCommand, settingsCommand].flatMap(
+    ({ name, description, options: previous }) => {
+      const settings = name === settingsCommand.name;
+      const options = settings ? [] : previous;
+      const mini = all.filter((row) => row.name === name);
+      const current = mini[0];
+      const id = owned(current, name);
+      const upgrade = !!current && settings && sameOptions(current.options, previous);
+      if (
+        current &&
+        (!id ||
+          mini.length !== 1 ||
+          all.some((row) => row !== current && row.id === id) ||
+          current.description !== description ||
+          (!sameOptions(current.options, options) && !(upgrade && mode !== "verify")))
+      )
+        throw conflict();
+      if (!current && mode === "verify") throw conflict();
+      return current || mode === "register"
+        ? [
+            {
+              name,
+              description,
+              options,
+              id,
+              changed: !current || (upgrade && mode === "register"),
+              upgrade,
+              rename: false,
+            },
+          ]
+        : [];
+    },
+  );
   const ids = new Map<string, string>();
   for (const item of [...plan, ...extras]) {
     const { name, description, options, id, changed, upgrade, rename } = item;
@@ -289,7 +305,7 @@ async function syncCommands(
     if (!actual || [...ids.values()].includes(actual)) throw conflict();
     ids.set(name, actual);
   }
-  if (mode === "register" && plan.some((item) => item.id && item.upgrade)) {
+  if (mode === "register" && [...plan, ...extras].some((item) => item.id && item.upgrade)) {
     const verified = await syncCommands(rest, app, guild, "verify");
     for (const [name, id] of ids) if (verified.get(name) !== id) throw conflict();
   }

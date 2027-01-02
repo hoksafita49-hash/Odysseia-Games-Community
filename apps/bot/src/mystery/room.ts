@@ -1,12 +1,14 @@
 import { RetryLater } from "../discord-rest.js";
-import { type AccessArea, cooldownMinutes, cooldownUntil, gameOpen } from "./access.js";
+import { type AccessArea, cooldownMinutes, cooldownUntil } from "./access.js";
 import { type effects, validNick } from "./effects.js";
-import { flavor, gameRules } from "./flavor.js";
+import { flavor, gameRules, privateLine } from "./flavor.js";
 import { type Match, startMatch, stepMatch } from "./match.js";
 import type { messages } from "./messages.js";
 import { punishmentSeconds } from "./parameters.js";
 import { recordMatch } from "./records.js";
 import type { Room, Store } from "./store.js";
+import { turnDisplay } from "./turn-display.js";
+import { member } from "./visual.js";
 
 export function rooms(
   store: Store,
@@ -15,12 +17,13 @@ export function rooms(
   eligible: (user: string, area: AccessArea, type: number) => Promise<boolean>,
 ) {
   const { state, access, flush, policy } = store;
+  const recentPairs = new Map<string, { players: string; at: number }>();
   // 发布和策略分属两个存档。仅在正式开局卡确认后写入，重启补写不延长原期限。
   function settleCharge(r: Room) {
     const until = r.openCharge,
       host = r.players[0];
     if (!host || r.opening || !r.match || until === undefined) return;
-    const key = host + ":" + r.game;
+    const key = `${host}:${r.game}`;
     const now = Date.now();
     for (const [k, v] of Object.entries(access.cooldowns)) if (v <= now) delete access.cooldowns[k];
     if (until > now) access.cooldowns[key] = Math.max(until, access.cooldowns[key] ?? 0);
@@ -34,7 +37,6 @@ export function rooms(
   async function show(channel: string, r: Room, reply = "已处理。") {
     r.revision++;
     r.dirty = true;
-    flush();
     await cards.publish(channel, r);
     return reply;
   }
@@ -48,8 +50,9 @@ export function rooms(
   }
   async function begin(channel: string, area: AccessArea, r: Room, now: number) {
     const host = r.players[0];
-    if (!host || !gameOpen(access, area, r.game) || cooldownUntil(access, host, r.game, now))
-      return finish(channel, r, "本区已关闭或发起人正在冷却，未开局。");
+    // 开放开关只决定能否新发招募。已发招募仍按原期限应战，开局再次核对资格和冷却。
+    if (!host || cooldownUntil(access, host, r.game, now))
+      return finish(channel, r, "无法确认发起人或仍在冷却，未开局。");
     const ok = await Promise.all(r.players.map((p) => eligible(p, area, r.channelType)));
     if (!ok[0]) return finish(channel, r, "无法核实发起人资格，未开局。");
     r.players = r.players.filter((_, i) => ok[i]);
@@ -62,6 +65,20 @@ export function rooms(
     const match = startMatch(r.game, r.players, started, redeemers, undefined, state.parameters);
     r.openCharge = started + cooldownMinutes(access, area, r.game) * 60000;
 
+    const pairKey = r.game + ":" + channel;
+    const pair = [...r.players].sort().join(":");
+    const last = recentPairs.get(pairKey);
+    match.display = {
+      report: "",
+      color: "action",
+      event: match.pressure
+        ? Object.keys(match.pressure.redeemers).length
+          ? "redemption"
+          : "first"
+        : "accepted",
+      rematch: !match.pressure && last?.players === pair && started - last.at < 30 * 60_000,
+    };
+    r.info = "";
     r.match = match;
     r.opening = true;
     r.until = match.deadline;
@@ -70,6 +87,11 @@ export function rooms(
     } catch {
       await cards.discard(channel, r);
       return "开局消息未获确认，招募已释放，未扣冷却。";
+    }
+    if (!match.pressure) {
+      recentPairs.delete(pairKey);
+      recentPairs.set(pairKey, { players: pair, at: started });
+      if (recentPairs.size > 256) recentPairs.delete(recentPairs.keys().next().value ?? "");
     }
     settleCharge(r);
     return "游戏开始。";
@@ -114,6 +136,7 @@ export function rooms(
     flush();
     try {
       const text = await fx.apply(r, m.loser, nick ? "rename" : "mute", seconds, now, nick, auto);
+      if (auto && m.display) m.display.automatic = true;
       return finish(channel, r, text);
     } catch (error) {
       if (!(error instanceof RetryLater) || auto) throw error;
@@ -139,6 +162,14 @@ export function rooms(
         JSON.stringify(m.buttons) === JSON.stringify(n.buttons))
     )
       return next.private ?? "已记录。";
+    n.display = turnDisplay(m, n, action);
+    // 只有操作者本人可知其此前看过当前弹位。
+    if (
+      m.devil?.seats[user]?.known.includes(0) &&
+      ((action === "self" && m.devil.shells[0]) || (action === "opponent" && !m.devil.shells[0]))
+    ) {
+      next.private = privateLine(`${r.id}-${r.revision}`, user);
+    }
     r.until = n.deadline;
     r.info = "";
     if (n.done) {
@@ -158,7 +189,7 @@ export function rooms(
           e.kind === "mute" &&
           n.pressure?.redeemers[e.user] &&
           lock?.clown &&
-          state.mutes[e.user]?.id.startsWith(r.id + ":")
+          state.mutes[e.user]?.id.startsWith(`${r.id}:`)
         ) {
           lock.until = now;
           await fx.refresh(e.user, now);
@@ -172,6 +203,10 @@ export function rooms(
         if (!lock?.clown) continue;
         lock.until = now;
         await fx.refresh(p, now);
+        if (!state.locks[p] && n.pressure.alive.includes(p)) {
+          n.display.redeemed ??= [];
+          n.display.redeemed.push(p);
+        }
       }
     }
     return show(channel, r, next.private);
@@ -202,6 +237,11 @@ export function rooms(
     const channel = area.channelId;
     if (r.dirty || r.result || r.until <= now) return "本轮已结束或正在同步。";
     if (action === "gameinfo") return gameRules(r, state.parameters);
+    if (action === "cancel") {
+      if (r.match) return "游戏已经开始，不能取消招募。";
+      if (user !== r.players[0]) return "只有招募发起人本人可以取消。";
+      return finish(channel, r, `${flavor(r, "cancel")} 未计算冷却。`);
+    }
     if (r.match?.done) {
       if (r.match.winner !== user) return "仅本局胜者可以选择。";
       if (action === "rename" && validNick(nick)) return choose(channel, r, now, nick);
@@ -210,13 +250,13 @@ export function rooms(
     }
     if (r.match) return move(channel, r, user, action, now);
     const host = r.players[0];
-    if ((action === "cancel" && host === user) || (action === "decline" && r.target === user))
-      return finish(channel, r, flavor(r, "decline") + " 未计算冷却。");
+    if (action === "decline" && r.target === user)
+      return finish(channel, r, `${flavor(r, "decline")} 未计算冷却。`);
     if (action === "leave" && r.game === "pressure" && host !== user && r.players.includes(user)) {
       r.players = r.players.filter((u) => u !== user);
+      r.info = `${member(user)} 退出招募。`;
       return show(channel, r, "已退出招募。");
     }
-    if (!gameOpen(access, area, r.game)) return "此处已关闭，不能开始新局。";
 
     if (
       action !== "join" ||
@@ -227,6 +267,7 @@ export function rooms(
       return "无法加入，请核对邀请对象和当前参与状态。";
     r.players.push(user);
     if (r.game !== "pressure" || r.players.length === 6) return begin(channel, area, r, now);
+    r.info = `${member(user)} 已加入，现有 ${r.players.length} 人。`;
     return show(channel, r, "已加入招募。");
   }
   return { click, timeout, recruit, occupied };

@@ -157,12 +157,7 @@ it.each(["两条旧版", "仅玩家旧版", "仅管理旧版"])(
     expect(f.game.options.slice(0, 6)).toEqual(game.options);
     expect(f.game.options).toEqual(game.options);
     expect(f.game.name).toBe("桌游");
-    expect(f.admin.options[2]).toMatchObject({
-      options: [
-        ...f.region.options,
-        { type: 1, name: "全论坛开启", options: [{ name: "id", type: 3, required: true }] },
-      ],
-    });
+    expect(f.admin.options).toEqual([]);
     f.rest.mockClear();
     expect(await f.run(true)).toEqual(next);
     expect(f.rest.mock.calls).toEqual([["GET", path]]);

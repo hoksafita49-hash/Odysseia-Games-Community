@@ -181,6 +181,7 @@ function setup() {
   }
   return {
     slash,
+    last: () => last,
     set,
     click,
     fire,
@@ -199,6 +200,67 @@ function setup() {
     },
   };
 }
+it("查他人战绩仅原查询者能在私密消息内切换收藏、榜单及下拉选项", async () => {
+  const f = setup();
+  await f.set("开启");
+  const subject = "43";
+  const avatar = "a".repeat(32);
+  await f.fire("41", 2, {
+    name: "神秘小游戏",
+    type: 1,
+    options: [{ type: 1, name: "战绩", options: [{ type: 6, name: "成员", value: subject }] }],
+    resolved: {
+      users: { 43: { id: "43", username: "昵称之外" } },
+      members: { 43: { nick: "懒大王", avatar } },
+    },
+  });
+  const author = {
+    name: "懒大王",
+    icon_url: `https://cdn.discordapp.com/guilds/20/users/${subject}/avatars/${avatar}.png`,
+  };
+  expect(f.callbacks.at(-1)).toEqual({ type: 5, data: { flags: 64 } });
+  expect(f.last()).toMatchObject({
+    embeds: [{ author, title: "🏆 小游戏档案" }],
+    allowed_mentions: { parse: [] },
+  });
+  const current = () => ({
+    ...f.last(),
+    id: "65",
+    author: { id: "10" },
+    channel_id: "30",
+    flags: 64,
+  });
+  const album = { component_type: 2, custom_id: "mr:41:43:all:achievements:1" };
+  const initial = current();
+  await f.fire("41", 3, album, "30", initial);
+  expect(f.callbacks.at(-1)).toEqual({ type: 6 });
+  expect(f.last()).toMatchObject({
+    embeds: [{ author, title: expect.stringContaining("收藏册") }],
+  });
+  for (const key of ["all:profile:1", "all:board:1", "pressure:board:1"]) {
+    await f.fire("41", 3, { component_type: 2, custom_id: `mr:41:43:${key}` }, "30", current());
+    expect(f.callbacks.at(-1)).toEqual({ type: 6 });
+  }
+  await f.fire(
+    "41",
+    3,
+    { component_type: 3, custom_id: "mr:41:43:pressure:board:0", values: ["2"] },
+    "30",
+    current(),
+  );
+  expect(f.last()).toMatchObject({
+    embeds: [{ author, title: expect.stringContaining("运气值榜") }],
+    allowed_mentions: { parse: [] },
+  });
+  expect(await f.fire("43", 3, album, "30", initial)).toBe("此查询不可用。");
+  expect(f.last()).toMatchObject({ embeds: [], components: [] });
+  expect(await f.fire("41", 3, album, "30", { ...initial, flags: 0 })).toBe("此查询不可用。");
+  await f.set("关闭");
+  expect(await f.fire("41", 3, album, "30", initial)).toBe("此查询不可用。");
+  expect(f.publicCards.size).toBe(0);
+  expect(f.alerts).toEqual([]);
+  expect(f.state().state.book.players).toEqual({});
+});
 it("单人自愿禁言只允许本人、5 至 60 分钟，回执成功后才扣冷却，单人结果保留", async () => {
   const f = setup();
   expect(await f.slash("41", "自刎归天")).toContain("未开放");
@@ -298,6 +360,64 @@ it("定向死斗、私密第一拳及重启、旧消息、消息滚动、裁决�
   expect(await f.slash("41", "统计")).toBeTruthy();
   expect(f.publicCards.size).toBe(1);
 });
+it("仅发起人本人能取消招募，开发者、管理组、帖主和其他参与者均不能代办", async () => {
+  const f = setup();
+  await f.set("开启");
+  await f.slash("43", "加压轮盘");
+  await f.click("44", "join");
+  const initial = f.state().state.rooms["30"];
+  for (const actor of ["19", "42", "41", "44"]) {
+    expect(await f.click(actor, "cancel")).toContain("发起人");
+    await f.slash(
+      actor,
+      "解散招募",
+      { 类别: "神秘小游戏" },
+      actor === "19" || actor === "42" ? "游戏管理" : "游戏设置",
+    );
+    expect(f.state().state.rooms["30"]).toEqual(initial);
+  }
+  expect(f.publicCards.size).toBe(1);
+  await f.set("关闭");
+  expect(await f.click("43", "cancel")).toContain("未计算冷却");
+  expect(f.publicCards.size).toBe(0);
+  expect(f.state().state.rooms).toEqual({});
+  expect(f.state().access.cooldowns).toEqual({});
+  expect(await f.slash("43", "加压轮盘")).toContain("未开放");
+});
+
+it("关闭单款后定向邀请仍可由受邀者拒绝，无关人员不得代拒绝或加入", async () => {
+  const f = setup();
+  await f.set("开启");
+  await f.slash("43", "恶魔轮盘", { 对手: "44" });
+  await f.set("单款设置", "41", { 游戏: "恶魔轮盘", 操作: "关闭" });
+  expect(await f.slash("42", "恶魔轮盘")).toContain("未开放");
+  f.restart();
+  await f.click("41", "decline");
+  await f.click("42", "join");
+  expect(f.state().state.rooms["30"]?.players).toEqual(["43"]);
+  expect(await f.click("44", "decline")).toContain("未计算冷却");
+  expect(f.publicCards.size).toBe(0);
+  expect(f.state().access.cooldowns).toEqual({});
+});
+
+it("关闭后原招募可继续报名、退出和到时开局，正式开局后发起人也不能取消", async () => {
+  const f = setup();
+  await f.set("开启");
+  await f.slash("43", "加压轮盘");
+  await f.click("44", "join");
+  await f.set("关闭");
+  f.restart();
+  expect(await f.click("44", "leave")).toContain("退出招募");
+  for (const id of ["41", "42"]) expect(await f.click(id, "join")).toContain("已加入");
+  await vi.advanceTimersByTimeAsync(180020);
+  const started = f.state().state.rooms["30"];
+  expect(started?.match?.players).toHaveLength(3);
+  expect(f.alerts).toEqual([["43", "41", "42"]]);
+  expect(f.state().access.cooldowns["43:pressure"]).toBeGreaterThan(Date.now());
+  await f.click("43", "cancel");
+  expect(f.state().state.rooms["30"]).toEqual(started);
+});
+
 it("加压招募释放、资格、满六人开局、关闭不强制终止", async () => {
   const f = setup();
   await f.set("开启");
@@ -307,15 +427,13 @@ it("加压招募释放、资格、满六人开局、关闭不强制终止", asyn
   expect(f.publicCards.size).toBe(0);
   expect(f.state().access.cooldowns).toEqual({});
   await f.slash("43", "加压轮盘");
-  await f.set("解散招募");
-  expect(f.publicCards.size).toBe(0);
-  await f.slash("43", "加压轮盘");
-  await f.click("45", "join");
+  await f.set("关闭");
+  expect(f.publicCards.size).toBe(1);
+  expect(await f.click("45", "join")).toContain("玩家身份组");
   for (const id of ["41", "42", "44", "46", "47"]) await f.click(id, "join");
   expect(f.state().state.rooms["30"]?.match?.players).toHaveLength(6);
   expect(f.alerts).toHaveLength(1);
-  await f.set("关闭");
-  await f.set("解散招募");
+  await f.click("43", "cancel");
   expect(f.state().state.rooms["30"]?.match?.done).toBe(false);
   expect(await f.slash("47", "死斗")).toContain("尚未开放");
 });

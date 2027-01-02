@@ -1,104 +1,200 @@
-import { defaultParameters, type Parameters } from "./parameters.js";
+import { randomInt } from "node:crypto";
+import { devilLines } from "./lines/devil.js";
+import { duelLines } from "./lines/duel.js";
+import { extraLines } from "./lines/extra.js";
+import { muteLines } from "./lines/mute.js";
+import { nameLines } from "./lines/name.js";
+import { pressureLines } from "./lines/pressure.js";
+import { defaultParameters, type Parameters as GameParameters } from "./parameters.js";
 import type { Room } from "./store.js";
 
 export type FlavorEvent =
-  "invite" | "accepted" | "decline" | "expired" | "turn" | "end" | "nickname" | "blocked";
-type Lines = readonly [string, string, ...string[]];
-
-const quips: Record<Room["game"], Record<FlavorEvent, Lines>> = {
-  duel: {
-    invite: [
-      "🥊 拳谱只有三页，敢不敢来考个满分？",
-      "🧠 读心术报名处，学费是面子。",
-      "🪨 三个选项，总有一个是你看走眼的。",
-    ],
-    accepted: ["🤝 友情暂存，赛后凭截图赎回。", "🥁 二位落座，裁判开始数手指。"],
-    decline: ["🍵 这套避战身法，连裁判都没看清。", "📜 兵法翻到最后一页，写着改天。"],
-    expired: ["🍂 擂台长草了，拳谱先借给隔壁。", "🦗 蝉鸣响了三轮，没人接下战书。"],
-    turn: [
-      "🎭 他猜到你猜到他猜到了吗？",
-      "🧠 读心进度九成九，最后一点靠蒙。",
-      "✋ 桌子底下的手，比脸上的表情诚实。",
-      "📝 本轮战略会议决定相信直觉。",
-    ],
-    end: ["📜 今日拳谱，明天就会被对手背下来。", "🥊 裁判已经收摊，复盘群刚刚成立。"],
-    nickname: ["✍️ 三个手势，竟然还能拼出一个新名字。", "🪪 起名权从拳头转到了笔尖。"],
-    blocked: ["🛡️ 裁判的印章没墨了，比分照旧。", "🪄 这回擂台结界比拳头硬。"],
-  },
-  devil: {
-    invite: ["📞 铃响了。接起来，听听运气开什么价。", "🧰 工具箱开张，诚招一位试用员。"],
-    accepted: ["🎩 两位都说自己会算，账本先收起来。", "📦 道具已就位，售后请找运气。"],
-    decline: ["🚪 门口只留下一张写着下次的便签。", "📵 对方婉拒了这通命运来电。"],
-    expired: ["🕯️ 烛芯烧短了一截，对面那把椅子还是空的。", "📞 您拨打的对手暂时无人接听。"],
-    turn: [
-      "🧮 算盘打得响，命运听不听另说。",
-      "🔎 猜之前叫直觉，猜完才叫分析。",
-      "📚 理论课满分，实操课还没交卷。",
-      "🃏 牌桌外最不缺的就是事后诸葛亮。",
-    ],
-    end: ["🧾 运气的账单送到了，概不找零。", "📕 本场教学结束，课后作业是解释刚才发生了什么。"],
-    nickname: ["🖋️ 工具箱的最后一格，原来装着一支笔。", "🎭 昵称也上了轮盘，节目效果拉满。"],
-    blocked: ["🛡️ 神秘力量拦住了裁决，账单原路退回。", "🧿 命运盖了章，执行窗口却挂起了休息牌。"],
-  },
-  pressure: {
-    invite: ["🎪 缺几位敢把下一棒交给朋友的勇士。", "🪑 椅子备了六张，胆量请自带。"],
-    accepted: ["🎡 座次归命运管，表情管理请自理。", "🥁 鼓声一响，全桌突然开始相信概率。"],
-    decline: ["🍵 有人选择在观众席研究概率。", "🧳 这趟压力之旅少了一件行李。"],
-    expired: ["🎟️ 人没凑齐，压力原封退回。", "🫧 招募气球漏气了，大家下次再聚。"],
-    turn: [
-      "🧮 一桌概率学家，没一个肯签字。",
-      "🎡 接力赛最考验的，果然是友情。",
-      "🥁 这一桌的心跳，很难统一节拍。",
-      "🫖 茶可以凉，场面不能冷。",
-    ],
-    end: ["🎪 散场了，请各位认领自己的心跳。", "📊 复盘会开到最后，结论还是运气。"],
-    nickname: ["🤡 今天的礼帽换成了红鼻头。", "🎭 换个造型，下一桌还能认出你吗？"],
-    blocked: ["🛡️ 压力表还在，执行器先歇菜了。", "⚙️ 轮盘转完了，神秘力量卡住了最后一齿。"],
-  },
+  | "invite"
+  | "accepted"
+  | "cancel"
+  | "decline"
+  | "expired"
+  | "turn"
+  | "end"
+  | "nickname"
+  | "blocked";
+export const linePools = {
+  mute: muteLines,
+  name: nameLines,
+  duel: duelLines,
+  devil: devilLines,
+  pressure: pressureLines,
+  extra: extraLines,
+};
+export type LineGame = keyof typeof linePools;
+type Choice = { text: string; egg: boolean };
+export type LineMemory = {
+  last?: { id: string; choice: Choice };
+  used?: string[];
 };
 
-function lines(room: Room, event: FlavorEvent, streak: number): Lines {
-  const base = quips[room.game][event];
-  if (event !== "turn" && event !== "end") return base;
-  const m = room.match;
-  if (!m) return base;
-  const headline = m.text.split("\n", 1)[0] ?? "";
-  if (m.cancelled)
-    return ["⏳ 裁判举牌，两边都没等到决定性的一拳。", "🥊 这页拳谱留白，下回再写。"];
-  if (m.surrendered) return ["🏳️ 识时务也是一种战术。", "🧳 对局还热乎，撤退路线已经很熟了。"];
-  if (m.text.includes("逆转获胜"))
-    return ["🍾 谁把香槟开早了？瓶塞都飞回来了。", "🎢 领先只是序章，结尾另有作者。"];
-  if (m.text.includes("平拳")) return ["📡 两边脑电波又撞频了。", "🪞 这桌对面坐的是镜子吗？"];
-  if (headline.includes("超时"))
-    return ["⏳ 灵魂还在加载，时钟先走一步。", "🐌 思路很长，倒计时很短。"];
-  if (room.game === "pressure") {
-    if (m.text.includes("赎罪结算"))
-      return ["🤡 赎罪作业交齐了，化妆间请往这边走。", "🎭 鼻头的下班申请，已经递上去了。"];
-    if (headline.includes("平局"))
-      return ["🕊️ 轮盘退休，全桌和气生财。", "🍵 和平协议已签，茶水费另算。"];
-    if (headline.includes("退出"))
-      return ["🤡 退场通道直通化妆间。", "🎪 别人传枪，这位直接传送到后台。"];
-    if (headline.includes("中弹"))
-      return ["💥 胆量交卷，轮盘负责批改。", "🥁 鼓声停了，观众这才想起呼吸。"];
+const special = new Set([
+  "mute.max",
+  "mute.special",
+  "name.special",
+  "name.repeat",
+  "duel.draw3",
+  "duel.draw5",
+  "duel.cancelled",
+  "duel.mono",
+  "duel.comeback",
+  "duel.seventh",
+  "devil.perfect",
+  "devil.comeback",
+  "devil.stealWin",
+  "devil.pillDeath",
+  "devil.blanks",
+  "devil.selfSafe",
+  "devil.invertWin",
+  "pressure.firstHit",
+  "pressure.fullDud",
+  "pressure.counterWin",
+  "pressure.charge",
+  "pressure.ejectHit",
+  "pressure.redeemed",
+  "pressure.converted",
+  "pressure.oppose",
+  "pressure.champion",
+]);
+
+// 短期缓存只保留文案模板和事件编号。当前对局的上次选择另随原有房间快照保存。
+const retries = new Map<string, Choice>();
+const recent = new Map<string, { at: number; used: string[] }>();
+function remember<T>(map: Map<string, T>, key: string, value: T) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > 2048) {
+    const first = map.keys().next().value;
+    if (first !== undefined) map.delete(first);
   }
-  if (room.game === "devil" && m.text.includes("胜者剩余 1 点生命"))
-    return ["🧵 最后一丝血，把胜负线缝上了。", "📏 血条就剩一小格，刚好够写一个赢。"];
-  if (room.game === "devil" && headline.includes("逆转器"))
-    return ["🔄 剧本翻了个面，编剧表示不知情。", "🌀 之前的算盘，麻烦再拨一遍。"];
-  if (event === "end" && m.winner && streak >= 2)
-    return ["🔥 还在赢？主持人快把台词念熟了。", "🧯 连胜的火气有点大，先让记分牌散散热。"];
-  return base;
+}
+function touch(history: string[], text: string, limit: number) {
+  const index = history.indexOf(text);
+  if (index >= 0) history.splice(index, 1);
+  history.push(text);
+  if (history.length > limit) history.shift();
 }
 
-// 相同消息的重试保留同一句彩蛋，滚动更新时轮换。只取公开事件和开局分配的房间号。
+function minutesEvent(value: number) {
+  if (value === 60) return "max";
+  if (value === 5) return "short";
+  if (value % 11 === 0) return "special";
+  if (value <= 15) return "medium";
+  if (value <= 30) return "long";
+  return "longer";
+}
+const notices = ["notice", "ticket", "jury", "bulletin"] as const;
+function choose(
+  game: LineGame,
+  event: string,
+  key: string,
+  scope: string,
+  value: number,
+  saved: LineMemory,
+  privateOnly = false,
+): Choice {
+  // 本人可见的复盘走独立缓存，既不影响公屏抽签，也不写回公屏快照。
+  const id = JSON.stringify([privateOnly, game, scope, key]);
+  if (saved.last?.id === id) return saved.last.choice;
+  const prior = retries.get(id);
+  if (prior) {
+    saved.last = { id, choice: prior };
+    return prior;
+  }
+  const now = Date.now();
+  const bucket = JSON.stringify([privateOnly, scope]);
+  const previous = recent.get(bucket);
+  const used = previous && now - previous.at < 15 * 60_000 ? previous.used : [];
+  saved.used ??= [];
+  const history = saved.used;
+  function draw(options: readonly string[]) {
+    // 先取本局未用且近期未出现的句子。短池耗尽时让最久未出现的句子先回池。
+    const old = new Set([...history, ...used]);
+    const free = options.filter((line) => !old.has(line));
+    let result = free[randomInt(free.length || 1)];
+    if (!result) {
+      const ordered = [...history.filter((x) => !used.includes(x)), ...used];
+      result = ordered.find((x) => options.includes(x)) ?? options[0] ?? "";
+    }
+    touch(used, result, 24);
+    touch(history, result, 64);
+    return result;
+  }
+  const pools: Record<string, readonly string[]> = linePools[game];
+  const fallback = {
+    mute: "failed",
+    name: "draw",
+    duel: "turn",
+    devil: "turn",
+    pressure: "turn",
+    extra: "notice",
+  }[game];
+  const options =
+    (Object.hasOwn(pools, event) && (privateOnly || event !== "intelMistake")
+      ? pools[event]
+      : undefined) ??
+    pools[fallback] ??
+    [];
+  let text = draw(options).replaceAll("{m}", String(value));
+  let egg = game === "extra" || special.has(`${game}.${event}`);
+  // 极端运气的加句只看已公开的结果，不从道具情报、弹仓或后续顺序推断。
+  const luck =
+    game === "pressure" && event === "fullDud"
+      ? "lucky"
+      : game === "pressure" && (event === "firstHit" || event === "ejectHit")
+        ? "unlucky"
+        : null;
+  if (luck && randomInt(5) === 0) {
+    text += ` · ${draw(extraLines[luck])}`;
+  } else if (
+    !egg &&
+    !privateOnly &&
+    !["blocked", "failed", "empty", "expired", "cancel", "decline", "default"].includes(event) &&
+    randomInt(100) === 0
+  ) {
+    const notice = notices[randomInt(notices.length)] ?? "notice";
+    text += ` · 🎭 剧场彩蛋「${draw(extraLines[notice])}」`;
+    egg = true;
+  }
+  const choice = { text, egg };
+  saved.last = { id, choice };
+  remember(recent, bucket, { at: now, used });
+  remember(retries, id, choice);
+  return choice;
+}
+
+export function pickLine(
+  game: LineGame,
+  event: string,
+  key: string,
+  scope: string,
+  value = 5,
+  saved: LineMemory = {},
+): Choice {
+  if (game === "mute" && event === "success") event = minutesEvent(value);
+  return choose(game, event, key, scope, value, saved);
+}
+
+export function line(...args: Parameters<typeof pickLine>): string {
+  return pickLine(...args).text;
+}
+
+export function privateLine(key: string, scope: string): string {
+  return choose("devil", "intelMistake", key, scope, 0, {}, true).text;
+}
+
 export function flavor(room: Room, event: FlavorEvent, streak = 0): string {
-  const choices = lines(room, event, streak);
-  let seed = 0;
-  for (const c of room.id + event) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
-  return choices[(seed + room.revision) % choices.length] ?? choices[0];
+  const serial = `${room.id}:${room.revision}:${event}`;
+  if (event === "end" && streak >= 2) return line("extra", "streak", serial, room.id);
+  return line(room.game, event, serial, room.id);
 }
 
-export function gameRules(room: Room, current: Parameters = defaultParameters): string {
+export function gameRules(room: Room, current: GameParameters = defaultParameters): string {
   const p = room.match ? (room.match.parameters ?? defaultParameters) : current;
   const rules: Record<Room["game"], string> = {
     duel: [

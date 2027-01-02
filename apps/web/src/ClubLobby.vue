@@ -92,7 +92,9 @@ async function act(op: LobbyAction) {
   if (
     !("game" in op) ||
     op.region !== selected.value ||
-    !state.value.games.some((g) => g.game === op.game)
+    (op.type !== "join" &&
+      op.type !== "resume" &&
+      !state.value.games.some((g) => g.game === op.game))
   )
     return;
   switch (op.type) {
@@ -121,13 +123,17 @@ async function act(op: LobbyAction) {
       break;
     }
     case "resume":
-      if (state.value.seat?.roomId === op.roomId)
+      if (state.value.seat?.roomId === op.roomId && state.value.seat.game === op.game)
         await props.client.request({ type: "enter", roomId: op.roomId });
       break;
     case "join":
       if (
         state.value.rooms.some(
-          (r) => r.roomId === op.roomId && r.game === op.game && r.publicSlots > 0,
+          (r) =>
+            r.roomId === op.roomId &&
+            r.game === op.game &&
+            r.mode !== "friends" &&
+            r.publicSlots > 0,
         )
       )
         await join(op.roomId, op.game);

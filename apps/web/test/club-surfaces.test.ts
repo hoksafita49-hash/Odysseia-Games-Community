@@ -185,6 +185,27 @@ it.each(["fh5", "fh8"] as const)(
   },
 );
 
+it("单款已关时仍展示有效招募，只可浏览加入，不能创建或快速开桌", async () => {
+  const closed = { ...state, games: [], spectating: [] };
+  const model: LobbyState = {
+    region: "east",
+    view: "rooms",
+    selected: "x1",
+    game: "all",
+    filter: "all",
+    page: 1,
+    gamesTop: 0,
+    roomsTop: 0,
+  };
+  const html = await renderLobby(closed, model);
+  expect(html).toContain("加入中国象棋");
+  expect(html).not.toContain("隐身房主");
+  const main = await renderLobby(closed, { ...model, view: "games" });
+  expect(main).toContain("浏览");
+  expect(main).not.toMatch(/创建房间|和好友玩|快速加入/);
+  expect(lobbyView({ ...closed, rooms: [] }, areas, "east").games).toEqual([]);
+});
+
 it("浏览只见公开房主和获准观战的桌，列表不附观战句柄及未公开资料", async () => {
   const view = lobbyView(state, areas, "east");
   expect(view.rooms.map((r) => [r.mode, r.joinable, r.watchable])).toEqual([
@@ -304,6 +325,11 @@ if (!import.meta.env.SSR)
         [{ type: "join", roomId: "公开桌键", game: "x1" }],
         [{ type: "watch", roomId: "观战桌键", game: "x1", watchId: "观战私用句柄" }],
       ]);
+      request.mockClear();
+      client.state.value = { ...state, page: 2, games: [], spectating: [] };
+      await nextTick();
+      click("加入中国象棋");
+      expect(request.mock.calls).toEqual([[{ type: "join", roomId: "公开桌键", game: "x1" }]]);
     } finally {
       app.unmount();
     }

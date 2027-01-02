@@ -31,6 +31,8 @@ export type AccessInput = Location &
     channelType: number;
     parentId?: string;
     op: string;
+    /** 仅核实旧招募原位置的玩家资格。原卡、邀请或在席关系由房间服务再核对。 */
+    existingRecruitment?: true;
     areas?: AreaRules;
     proof?: AccessProof;
     targetId?: string;
@@ -170,7 +172,21 @@ export function authorize(entry: AccessInput): boolean {
   if (entry.op === "admin" || entry.op === "areas") return managesGuild;
   if (!areas || !validAreas(areas, entry.guildId)) return false;
   const path = [entry.channelId, ...proof.ancestorIds];
-  if (!areaAllowed(areas, path)) return false;
+  if (!areaAllowed(areas, path))
+    return (
+      entry.existingRecruitment === true &&
+      [
+        "publicJoin",
+        "join",
+        "mine",
+        "team",
+        "teamLeave",
+        "teamDisband",
+        "enter",
+        "withdraw",
+      ].includes(entry.op) &&
+      player(entry)
+    );
   switch (entry.op) {
     case "maintenance":
       return developer;

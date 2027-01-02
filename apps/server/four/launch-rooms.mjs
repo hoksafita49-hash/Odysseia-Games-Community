@@ -1209,7 +1209,10 @@ export function launchCollection(entries) {
           delete r.change;
           r.readyEpoch++;
         }
-        if (ready && current.mayStart?.(r.source, route(r).game) === false)
+        if (
+          ready &&
+          current.mayStart?.(r.source, route(r).game, c.type === "ready" && recruiting(r)) === false
+        )
           return fail("ROOM_UNAVAILABLE");
         const confirmed = ready && r.members.every((m) => m === me || m.ready);
         // 末位必须在全员到场时提交，避免所有人都已确认却无人还能发起再开。
@@ -1264,7 +1267,8 @@ export function launchCollection(entries) {
             denied.size ||
             allEligible !== true ||
             reason !== undefined ||
-            current.mayStart?.(r.source, route(r).game) === false
+            current.mayStart?.(r.source, route(r).game, c.type === "ready" && recruiting(r)) ===
+              false
           ) {
             // 只告诉旁席本轮未开局。具体原因和等待时间仅随确认人的回执返回。
             api.onStartPending?.(
@@ -1310,6 +1314,15 @@ export function launchCollection(entries) {
       return (
         new Set(offers.map((o) => o.target)).size === offers.length &&
         new Set(offers.map((o) => o.reference)).size === offers.length
+      );
+    }
+    function recruiting(r) {
+      return (
+        !r.gameId &&
+        !isolated.has(r.id) &&
+        r.listed &&
+        r.recruitUntil > clock() &&
+        time(r) < r.waitingUntil
       );
     }
     function access(r, revision) {
@@ -2033,42 +2046,14 @@ export function launchCollection(entries) {
               change.distinct,
             );
           },
-          async releaseRecruitment(match) {
-            if (!viaDiscord || !started || closing) throw Error("房间尚未就绪");
-            let released = 0;
-            // 只处理招募中的公开或混合桌。私桌、已开局的桌及结算桌均不进入本次变更。
-            const eligible = (r) =>
-              r.source &&
-              r.listed &&
-              !r.gameId &&
-              !isolated.has(r.id) &&
-              match(r.source, route(r).game);
-            const candidates = [...rooms.values()].filter(eligible);
-            for (const room of candidates) {
-              const host = room.members.find((m) => m.seat === room.host);
-              if (!host) continue;
-              const done = await changeTeam(
-                host.id,
-                room.id,
-                "leave",
-                () => !closing,
-                (r, me) => {
-                  if (
-                    !eligible(r) ||
-                    me.seat !== r.host ||
-                    r.recruitVersion !== room.recruitVersion
-                  )
-                    return false;
-                  remove(
-                    r,
-                    r.members.map((m) => m.seat),
-                  );
-                  return true;
-                },
-              );
-              if (done) released++;
+          recruitmentAreas() {
+            if (!viaDiscord || !started || closing) return [];
+            const found = new Map();
+            for (const r of rooms.values()) {
+              if (!r.source || !recruiting(r)) continue;
+              found.set(r.source.channelId, { ...r.source });
             }
-            return released;
+            return [...found.values()];
           },
           leave(id, teamId, disband, current, game) {
             return changeTeam(id, teamId, "leave", current, (r, me) => {
