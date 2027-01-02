@@ -7,6 +7,8 @@ import { Declined, MessageNotFound, type Rest, record } from "../src/discord-res
 import { mystery } from "../src/mystery/runtime.js";
 import { openStore } from "../src/mystery/store.js";
 
+import { managementAction } from "./management-action.js";
+
 const clean: (() => void)[] = [];
 afterEach(() => {
   for (const f of clean.splice(0)) f();
@@ -60,8 +62,14 @@ function setup() {
       return row;
     }
     if (method === "GET" && path.includes("/messages/")) return publicCards.get(u);
+    if (method === "GET" && path === "/guilds/20") return { id: "20", name: "主服" };
     if (method === "GET" && path.startsWith("/channels/"))
-      return { id: u, guild_id: "20", type: u === "31" ? 0 : 11, owner_id: "41", parent_id: "31" };
+      return {
+        id: u,
+        name: "讨论",
+        guild_id: "20",
+        ...(u === "31" ? { type: 0 } : { type: 11, owner_id: "41", parent_id: "31" }),
+      };
     if (path.includes("/messages")) {
       const id = method === "POST" ? String(++seq) : u;
       if (method !== "POST" && !publicCards.has(id)) throw new MessageNotFound();
@@ -160,13 +168,39 @@ function setup() {
       id,
     );
   }
-  function set(
-    name: string,
+
+  function menu(actor: string, channel = "30") {
+    return managementAction(
+      () => last,
+      (type, data, message, id) => fire(actor, type, data, channel, message, id),
+      channel,
+    );
+  }
+  async function set(
+    name: "开启" | "关闭" | "改名零冷却" | "仅关恶魔轮盘",
     actor = "41",
-    v: Record<string, string | number> = { 类别: "神秘小游戏" },
     channel = "30",
   ) {
-    return slash(actor, name, v, actor === "42" ? "游戏管理" : "游戏设置", channel);
+    await fire(actor, 2, { type: 1, name: "游戏设置" }, channel);
+    if (actor !== "41") return JSON.stringify(last);
+    const choose = menu(actor, channel);
+    if (name === "改名零冷却") {
+      await choose("minutes", ["split"]);
+      await choose("chooseCool", ["name"]);
+      return choose("minutes", ["0"]);
+    }
+    const games = ["mute", "name", "duel", "devil", "pressure"];
+    return choose(
+      "mini",
+      name === "关闭" ? [] : name === "仅关恶魔轮盘" ? games.filter((k) => k !== "devil") : games,
+    );
+  }
+  async function addNames(actor: string, text: string) {
+    await fire(actor, 2, { type: 1, name: "全服游戏管理" });
+    if (actor !== "42") return JSON.stringify(last);
+    const choose = menu(actor);
+    await choose("nick");
+    return choose("addNick", undefined, text);
   }
   function click(actor: string, action: string, c = "30") {
     const room = state().state.rooms[c];
@@ -181,6 +215,7 @@ function setup() {
   }
   return {
     slash,
+    addNames,
     last: () => last,
     set,
     click,
@@ -264,8 +299,9 @@ it("查他人战绩仅原查询者能在私密消息内切换收藏、榜单及�
 it("单人自愿禁言只允许本人、5 至 60 分钟，回执成功后才扣冷却，单人结果保留", async () => {
   const f = setup();
   expect(await f.slash("41", "自刎归天")).toContain("未开放");
-  expect(await f.set("开启", "43")).toContain("创建者");
-  expect(await f.set("开启")).toContain("已保存");
+  expect(await f.set("开启", "43")).toContain("仅查看");
+  expect(f.last().components).toEqual([]);
+  expect(await f.set("开启")).toContain("已开放自刎归天");
   for (const n of [4, 5.5, 61]) await f.slash("41", "自刎归天", { 时间: n });
   expect(f.effects).toHaveLength(0);
   f.block(true);
@@ -284,7 +320,7 @@ it("单人自愿禁言只允许本人、5 至 60 分钟，回执成功后才扣�
     });
     expect(JSON.stringify([...f.publicCards.values()].at(-1))).toContain(n + " 分钟");
   }
-  await f.set("开启", "41", undefined, "32");
+  await f.set("开启", "41", "32");
   f.restart();
   expect(await f.slash("42", "自刎归天", {}, "神秘小游戏", "32")).toContain("900 秒");
   expect(f.state().state.book.players).toEqual({});
@@ -293,10 +329,10 @@ it("单人自愿禁言只允许本人、5 至 60 分钟，回执成功后才扣�
 it("共享昵称库批量去重、权限、跨频道冷却、重复回执及原名规避", async () => {
   const f = setup();
   await f.set("开启");
-  const add = { 操作: "批量添加", 昵称: " 甲，乙，乙" };
-  expect(await f.slash("41", "昵称库", add, "游戏管理")).toContain("仅管理");
-  expect(await f.slash("42", "昵称库", add, "游戏管理")).toContain("添加2");
-  await f.set("冷却设置", "41", { 游戏: "取名字好麻烦", 分钟: 0 });
+  const add = " 甲，乙，乙";
+  expect(await f.addNames("41", add)).toContain("仅管理");
+  expect(await f.addNames("42", add)).toContain("添加2");
+  await f.set("改名零冷却");
   for (let i = 0; i < 2; i++) await f.slash("41", "取名字好麻烦", {}, "神秘小游戏", "30", "404");
   expect(f.effects).toHaveLength(1);
   await f.slash("41", "取名字好麻烦");
@@ -389,7 +425,7 @@ it("关闭单款后定向邀请仍可由受邀者拒绝，无关人员不得代�
   const f = setup();
   await f.set("开启");
   await f.slash("43", "恶魔轮盘", { 对手: "44" });
-  await f.set("单款设置", "41", { 游戏: "恶魔轮盘", 操作: "关闭" });
+  await f.set("仅关恶魔轮盘");
   expect(await f.slash("42", "恶魔轮盘")).toContain("未开放");
   f.restart();
   await f.click("41", "decline");
@@ -513,7 +549,7 @@ it("终局卡丢失时仍执行一次默认裁决并仅补一张结算卡", asyn
 it("胜者裁决前保留双方占用，临时失败可在原期限重试，回执丢失先核实", async () => {
   const f = setup();
   await f.set("开启");
-  await f.set("开启", "41", undefined, "32");
+  await f.set("开启", "41", "32");
   await f.slash("41", "恶魔轮盘");
   await f.click("43", "join");
   await f.click("41", "surrender");

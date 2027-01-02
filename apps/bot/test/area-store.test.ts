@@ -69,7 +69,7 @@ it("重复授权不改旧文件、规则顺序及无关条目", async () => {
   expect((await stat(file(), { bigint: true })).mtimeNs).toBe(before.mtimeNs);
 });
 
-it("旧文字频道重新授权后子区可直接使用，不开放相邻论坛的帖子", async () => {
+it("旧文字频道重新授权仅当前生效，子区和相邻论坛的帖子均需单独设置", async () => {
   await writeFile(
     file(),
     JSON.stringify({
@@ -84,7 +84,8 @@ it("旧文字频道重新授权后子区可直接使用，不开放相邻论坛�
     allowed: true,
     changed: true,
   });
-  expect(store().allowed("503", "502")).toBe(true);
+  expect(store().allowed("502")).toBe(true);
+  expect(store().allowed("503", "502")).toBe(false);
   expect(store().allowed("504", "502")).toBe(false);
   expect(store().allowed("512", "511")).toBe(false);
   expect(await store().manage(channel, "allow", "502", text)).toMatchObject({
@@ -92,7 +93,7 @@ it("旧文字频道重新授权后子区可直接使用，不开放相邻论坛�
     changed: false,
   });
 });
-it("管理入口与目标分离，查阅不落盘，跨位置允许、排除与移除仅在管理组明确全论坛开启后继承", async () => {
+it("管理入口与目标分离，查阅不落盘，旧论坛授权不下传，明确排除仍下传", async () => {
   const areas = store();
   const act = (op: "read" | "allow" | "exclude" | "remove") =>
     areas.manage(channel, op, topic.id, topic, forum);
@@ -108,14 +109,15 @@ it("管理入口与目标分离，查阅不落盘，跨位置允许、排除与�
   expect(await act("read")).toMatchObject({ allowed: false, source: "default" });
   expect(areas.allowed(topic.id, forum.id)).toBe(false);
   await areas.manage(channel, "forum", forum.id, forum);
-  expect(await act("read")).toMatchObject({ rule: "unset", source: "parent", allowed: true });
+  expect(areas.allowed(forum.id)).toBe(true);
+  expect(await act("read")).toMatchObject({ rule: "unset", source: "default", allowed: false });
   expect(await act("exclude")).toMatchObject({ rule: "exclude", changed: true, allowed: false });
   expect(await act("exclude")).toMatchObject({ changed: false });
   expect(await act("remove")).toMatchObject({
     rule: "unset",
     changed: true,
-    source: "parent",
-    allowed: true,
+    source: "default",
+    allowed: false,
   });
   expect(await act("allow")).toMatchObject({
     rule: "allow",
@@ -154,7 +156,7 @@ it("无管理资格、跨服、错目标、缺父级或错动作均不能读写�
   expect(await readdir(directory)).toEqual([]);
 });
 
-it("空服仅开发者可设区，允许父级后重启仍可开局，排除及移除只改变当前帖", async () => {
+it("空服仅开发者可设区，允许本帖后重启仍可开局，排除及移除只改变当前帖", async () => {
   const first = store();
   const injected = { ...game, areas: { guildId: "101", allowedIds: ["503"], excludedIds: [] } };
   expect(await first.authorize(injected)).toBe(false);
@@ -162,6 +164,9 @@ it("空服仅开发者可设区，允许父级后重启仍可开局，排除及�
   expect(await first.authorize(channel)).toBe(true);
   expect(await readdir(directory)).toEqual([]);
   await first.update(channel, "allow");
+  expect(await first.authorize(game)).toBe(false);
+  expect(await first.authorize(publish)).toBe(false);
+  await first.update(post, "allow");
   const second = store();
   expect(await second.authorize(game)).toBe(true);
   expect(await second.authorize(publish)).toBe(true);
@@ -171,7 +176,8 @@ it("空服仅开发者可设区，允许父级后重启仍可开局，排除及�
   expect(await first.authorize(publish)).toBe(false);
   expect(await first.authorize(post)).toBe(true);
   await first.update(post, "remove");
-  expect(await second.authorize(game)).toBe(true);
+  expect(await second.authorize(game)).toBe(false);
+  expect(second.allowed(channel.channelId)).toBe(true);
   await second.update(channel, "remove");
   expect(await first.authorize(game)).toBe(false);
   await first.update(post, "allow");
@@ -271,7 +277,7 @@ it("错误归属、额外权限字段、非法或损坏的记录不放行、不�
 
 it("已占用的临时文件阻止并发覆盖，读者只见已提交的旧记录，释放后可更新", async () => {
   const areas = store();
-  await areas.update(channel, "allow");
+  await areas.update(post, "allow");
   const original = await readFile(file(), "utf8");
   const pending = `${file()}.tmp`;
   await writeFile(pending, "{", { flag: "wx" });

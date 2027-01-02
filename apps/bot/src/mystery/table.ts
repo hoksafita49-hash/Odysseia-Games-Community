@@ -1,87 +1,10 @@
-import { type AccessInput, accessArea, authorize } from "../access.js";
-import { describeArea } from "../area-directory.js";
-import type { areaStore } from "../area-store.js";
+import { readdir } from "node:fs/promises";
+import { type AccessInput, authorize } from "../access.js";
 import { isId } from "../config.js";
 import { record } from "../discord-rest.js";
 import type { BotPorts, Message } from "../live-types.js";
 import type { panelBinding } from "../panel-binding.js";
-import { type AccessArea, gameOpen, setGameOpen } from "./access.js";
-import type { Store } from "./store.js";
-
-// 保留既有区域表。管理员关闭时仅增加禁止项，解除禁止后原有授权和单款选择仍在。
-export async function setTables(
-  areas: ReturnType<typeof areaStore>,
-  store: Pick<Store, "access" | "policy">,
-  entry: AccessInput,
-  rank: "manager" | "owner",
-  area: AccessArea,
-  enabled: boolean | null,
-  target: unknown,
-  parent: unknown,
-  signal: AbortSignal,
-): Promise<{ ok: boolean; text: string }> {
-  const no = { ok: false, text: "无法更改桌游设置，请核对目标区域及管理权限。" };
-  const guild = entry.guildId;
-  const global = guild === area.channelId;
-  if ((area.guildId && area.guildId !== guild) || area.excluded || signal.aborted) return no;
-  // 大类与单款控制由命令宿主在本次修改结束后统一落盘。
-  if (rank === "manager") {
-    if (!authorize({ ...entry, op: "areas" })) return no;
-    if (!global) {
-      const dest = describeArea(guild, area.channelId, target, parent);
-      if (dest.parentId !== area.parentId) return no;
-      if (enabled === true && (!area.tableAllowed || dest.kind === "forum")) {
-        const status = await areas.manage(
-          { ...entry, op: "areas" },
-          dest.kind === "forum" ? "forum" : "allow",
-          dest.id,
-          target,
-          parent,
-        );
-        if (!status.allowed) return no;
-      }
-    }
-    // 全服开启只撤回大类限制，绝不批量授权尚未开放的频道。
-    if (!setGameOpen(store.access, area, rank, "table", enabled === false ? false : null))
-      return no;
-  } else {
-    if (
-      rank !== "owner" ||
-      global ||
-      entry.channelId !== area.channelId ||
-      entry.parentId !== area.parentId ||
-      !area.parentId
-    )
-      return no;
-    if (enabled === true && !gameOpen(store.access, { ...area, tableAllowed: true }, "table"))
-      return { ok: false, text: "管理组已禁止此处开放桌游。" };
-    const result = await areas.post(
-      entry,
-      enabled === true ? "open" : "close",
-      target,
-      parent,
-      signal,
-    );
-    if (result.allowed !== (enabled === true)) return no;
-  }
-  const actual = accessArea(await areas.read(), area.channelId, area.parentId);
-  if (global)
-    return {
-      ok: true,
-      text:
-        enabled === false ? "已在全服禁止新开桌游。" : "已解除全服桌游限制，各区域仍按原授权开放。",
-    };
-  const on = gameOpen(store.access, actual, "table");
-  return {
-    ok: true,
-    text: on
-      ? "本区网页桌游已开启。"
-      : enabled === true
-        ? "授权已保存，上级限制仍生效。"
-        : "本区网页桌游已关闭。",
-  };
-}
-
+import type { AccessArea } from "./access.js";
 export function tableControls<Result>(
   ports: BotPorts<Result>,
   panels: Pick<ReturnType<typeof panelBinding>, "publish" | "remove"> &
@@ -142,6 +65,16 @@ export function tableControls<Result>(
     const body = payload(ports.render({ op: "publish" }, result), ports.origin);
     return panels.publish(channelId, interactionId, body, allowed);
   };
-  return Object.assign(run, panels.read ? { binding: panels.read } : {});
+  async function list() {
+    const prefix = ports.applicationId + "-" + ports.guildId + "-";
+    const found: string[] = [];
+    for (const f of await readdir(ports.panelDirectory, { withFileTypes: true })) {
+      if (!f.isFile() || !f.name.startsWith(prefix) || !f.name.endsWith(".panel")) continue;
+      const channel = f.name.slice(prefix.length, -6);
+      if (isId(channel) && (await panels.read?.(channel))) found.push(channel);
+    }
+    return found.sort();
+  }
+  return Object.assign(run, panels.read ? { binding: panels.read, list } : {});
 }
 export type TableControls = ReturnType<typeof tableControls>;

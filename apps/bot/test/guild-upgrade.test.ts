@@ -72,15 +72,21 @@ function fixture() {
     if (
       method === "POST" &&
       record(body) &&
-      (body.name === "神秘小游戏" || body.name === "游戏设置")
+      (body.name === "神秘小游戏" || body.name === "游戏设置" || body.name === "全服游戏管理")
     ) {
-      const mini = { ...parent, ...body, id: body.name === "游戏设置" ? "33" : "32" };
+      const mini = {
+        ...parent,
+        ...body,
+        id: body.name === "游戏设置" ? "33" : body.name === "全服游戏管理" ? "34" : "32",
+      };
       rows.push(mini);
       return structuredClone(mini);
     }
     const row = rows.find((r) => url === `${path}/${r.id}`);
     if (!row || method !== "PATCH" || !record(body)) throw Error("禁止额外写入");
-    expect(Object.keys(body)).toEqual(row.name === "游戏" ? ["name", "options"] : ["options"]);
+    expect(Object.keys(body)).toEqual(
+      row.name === "游戏" ? ["name", "options"] : ["description", "options"],
+    );
     return structuredClone(Object.assign(row, body));
   });
   return {
@@ -131,12 +137,13 @@ it.each(["两条旧版", "仅玩家旧版", "仅管理旧版"])(
       ["游戏管理", "31"],
       ["神秘小游戏", "32"],
       ["游戏设置", "33"],
+      ["全服游戏管理", "34"],
     ]);
     expect(await f.run()).toEqual(
       which === "两条旧版"
         ? ids
         : which === "仅玩家旧版"
-          ? new Map([...ids, ["神秘小游戏", "32"], ["游戏设置", "33"]])
+          ? new Map([...ids, ["神秘小游戏", "32"], ["游戏设置", "33"], ["全服游戏管理", "34"]])
           : next,
     );
     expect(f.rest.mock.calls).toEqual([["GET", path]]);
@@ -150,6 +157,7 @@ it.each(["两条旧版", "仅玩家旧版", "仅管理旧版"])(
         ? [
             ["POST", path],
             ["POST", path],
+            ["POST", path],
           ]
         : []),
       ["GET", path],
@@ -157,7 +165,7 @@ it.each(["两条旧版", "仅玩家旧版", "仅管理旧版"])(
     expect(f.game.options.slice(0, 6)).toEqual(game.options);
     expect(f.game.options).toEqual(game.options);
     expect(f.game.name).toBe("桌游");
-    expect(f.admin.options).toEqual([]);
+    expect(f.admin.options.map((o) => o.name)).toEqual(["设置", "关闭", "开启", "查看"]);
     f.rest.mockClear();
     expect(await f.run(true)).toEqual(next);
     expect(f.rest.mock.calls).toEqual([["GET", path]]);
@@ -196,6 +204,7 @@ it("写入回执正确但回读仍为任一旧结构则停止，不能用启动�
       "GET",
       "PATCH",
       "PATCH",
+      "POST",
       "POST",
       "POST",
       "GET",

@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { emptyAccess, gameOpen, isGameAccess, type TableGame, tableGames } from "./access.js";
+import {
+  banSource,
+  emptyAccess,
+  gameOpen,
+  isGameAccess,
+  type TableGame,
+  tableGames,
+} from "./access.js";
 
 // Bot 独占写入并原子换档。游戏服务在建房、入座和开局时读取当前值，在局操作不依赖该文件。
 export function tablePolicy(
@@ -27,9 +34,14 @@ export function tablePolicy(
     };
     return { state, area };
   }
-  function categoryOpen(channelId: string, parentId?: string) {
+  // 帖主快捷开启只授予位置，不得覆盖已存的单款设置或禁止。
+  function postPolicy(channelId: string, parentId: string) {
     const here = local(channelId, parentId);
-    return !!here && gameOpen(here.state, here.area, "table");
+    if (!here) return;
+    return {
+      permitted: gameOpen(here.state, here.area, "table"),
+      blockedBy: banSource(here.state, here.area, "table"),
+    };
   }
   function gamesFor(channelId: string, parentId?: string): readonly TableGame[] {
     if (!allowed(channelId, parentId)) return [];
@@ -42,11 +54,7 @@ export function tablePolicy(
     },
     {
       gamesFor,
-      categoryOpen,
-      canInherit: (id: string) => {
-        const file = local(id);
-        return !!file && file.state.areas[id]?.owner?.table === undefined;
-      },
+      postPolicy,
     },
   );
 }

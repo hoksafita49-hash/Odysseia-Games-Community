@@ -15,9 +15,11 @@ import {
   showParameters,
 } from "../src/mystery/parameters.js";
 import { mystery } from "../src/mystery/runtime.js";
-import type { AreaStore } from "../src/mystery/settings.js";
+import { type AreaStore, settings as configureDesk } from "../src/mystery/settings.js";
 import type { Room } from "../src/mystery/store.js";
 import { openStore } from "../src/mystery/store.js";
+
+import { managementAction } from "./management-action.js";
 
 const last = (n: number) => n - 1;
 
@@ -28,11 +30,9 @@ function adminCommand(key?: string, n?: number, parent = "游戏管理") {
   return { name: parent, type: 1, options: [{ type: 1, name: "参数", options }] };
 }
 
-it("参数只属于游戏管理，拒绝未列出的选项和非整数", () => {
-  expect(parseMystery(adminCommand("duelTurn", 33))?.values).toEqual({
-    项目: "duelTurn",
-    数值: "33",
-  });
+it("参数通过全服面板设置，旧指令及其他入口均无效", () => {
+  expect(parseMystery(adminCommand("duelTurn", 33))).toBeUndefined();
+  expect(parseMystery(adminCommand("duelTurn", 33, "全服游戏管理"))).toBeUndefined();
   expect(parseMystery(adminCommand("duelTurn", 33, "游戏设置"))).toBeUndefined();
   expect(parseMystery(adminCommand("duelTurn", 33, "神秘小游戏"))).toBeUndefined();
   expect(parseMystery(adminCommand("other", 12))).toBeUndefined();
@@ -43,53 +43,92 @@ it("参数入口只接受开发者身份，修改保留审计和持久化，重�
   const dir = mkdtempSync(join(tmpdir(), "og-parameters-"));
   const auth = { guildId: "20", developerId: "19", managerRoleIds: ["22"], playerRoleIds: ["23"] };
   let stop = new AbortController();
-  let response = "";
+  let response: Record<string, unknown> = {};
+  let seq = 100;
   const rest: Rest = async (method, path, body) => {
-    if (method === "POST" && path.startsWith("/interactions/")) {
-      expect(body).toEqual({ type: 5, data: { flags: 64 } });
+    if (method === "GET" && path === "/guilds/20") return { id: "20", name: "主服" };
+    if (method === "POST" && path.startsWith("/interactions/") && record(body)) {
+      if (body.type === 5) expect(body.data).toEqual({ flags: 64 });
+      else expect([6, 9]).toContain(body.type);
+      response = body;
       return;
     }
     if (method === "PATCH" && path.startsWith("/webhooks/") && record(body)) {
-      response = String(body.content);
+      response = body;
       return;
     }
     throw Error("参数不应触发其他 Discord 操作");
   };
+  const areas = {
+    read: async () => ({ guildId: "20", allowedIds: [], excludedIds: [] }),
+  } as unknown as AreaStore;
   const boot = () =>
-    mystery(
-      dir,
-      "10",
-      auth,
-      {} as AreaStore,
-      rest,
-      stop.signal,
-      undefined,
-      async () => "未触发",
-      [],
-    );
+    mystery(dir, "10", auth, areas, rest, stop.signal, undefined, async () => "未触发", []);
   try {
     let route = boot();
     async function call(id: string, actor: string, key?: string, n?: number) {
-      response = "";
+      response = {};
       const member = {
         permissions: "1024",
         roles: actor === "42" ? ["22"] : actor === "41" ? ["23"] : [],
       };
-      await route({
-        id,
-        token: "synthetic",
-        actor,
-        channel: "30",
-        member,
-        event: { type: 2, channel: { id: "30", type: 0 } },
-        data: adminCommand(key, n),
-      });
-      return response;
+      const dispatch = (
+        type: number,
+        data: Record<string, unknown>,
+        message?: unknown,
+        eventId = String(++seq),
+      ) =>
+        route({
+          id: eventId,
+          token: "synthetic",
+          actor,
+          channel: "30",
+          member,
+          event: { type, channel: { id: "30", type: 0 }, message },
+          data,
+        });
+      await dispatch(2, { type: 1, name: "全服游戏管理" });
+      if (actor !== "19") return JSON.stringify(response);
+      const click = managementAction(() => response, dispatch);
+      await click("developer");
+      await click("params");
+      if (key) await click("parameter", [key]);
+      if (n !== undefined) await click("value", undefined, String(n), id);
+      return JSON.stringify(response);
     }
     const read = () => openStore(dir, "10", "20").state;
-    expect(await call("1", "42", "duelTurn", 31)).toContain("仅开发者");
-    expect(await call("2", "41", "duelTurn", 31)).toContain("仅管理组");
-    expect(await call("3", "19", "duelTurn")).toContain("同时选择");
+    const manager = await call("1", "42");
+    expect(manager).toContain("全服游戏管理");
+    expect(manager).not.toContain("开发者设置");
+    const configure = configureDesk(
+      openStore(dir, "10", "20"),
+      areas,
+      rest,
+      stop.signal,
+      async () => "未触发",
+      [],
+    );
+    expect(
+      await configure(
+        {
+          guildId: "20",
+          channelId: "30",
+          actorId: "42",
+          channelType: 0,
+          op: "areas",
+          roleIds: ["22"],
+        },
+        "1",
+        true,
+        true,
+        false,
+        "参数",
+        { 项目: "duelTurn", 数值: "31" },
+      ),
+    ).toContain("仅开发者");
+    expect(read().parameters).toBeUndefined();
+    expect(await call("2", "41")).toContain("仅管理组");
+    expect(await call("3", "19", "duelTurn")).toContain("修改数值");
     expect(await call("4", "19", "duelNick", 61)).toContain("未修改");
     expect(read().parameters).toBeUndefined();
     expect(await call("5", "19", "duelTurn", 37)).toContain("已保存");

@@ -54,6 +54,30 @@ export const mysteryCommand = {
     sub("帮助", "了解参与、惩罚、冷却及管理规则"),
   ],
 };
+const areaId = arg("区域id", "目标频道或论坛的数字 ID");
+export const areaManagement = {
+  name: "游戏管理",
+  description: "设置或查看指定区域的游戏，禁止游玩或解除禁止",
+  options: [
+    sub("设置", "设置文字频道或论坛开放的游戏和冷却", areaId),
+    sub(
+      "关闭",
+      "禁止指定区域及下属帖子或子区游玩",
+      arg("区域id", "要禁止的频道、论坛、帖子或子区 ID"),
+    ),
+    sub(
+      "开启",
+      "解除指定区域的禁止，保留原来的开放设置",
+      arg("区域id", "要解除禁止的频道、论坛、帖子或子区 ID"),
+    ),
+    sub("查看", "查看指定区域的游戏开放情况", arg("区域id", "要查看的频道、论坛、帖子或子区 ID")),
+  ],
+};
+export const globalCommand = {
+  name: "全服游戏管理",
+  description: "管理全服游戏限制、默认冷却、常驻面板、昵称、统计及开发者设置",
+  options: [],
+};
 const category = arg("类别", "网页桌游、神秘小游戏或两类全部");
 const zone = arg("区域", "目标频道或帖子 ID，省略为当前位置，全服请输入全服", false);
 // 旧指令结构用于原地升级时校验归属，不再注册旧子指令。
@@ -109,22 +133,20 @@ export const adminControls = [
 export function parseMystery(data: Record<string, unknown>) {
   if (
     data.type === 1 &&
-    (data.name === "游戏管理" || data.name === "游戏设置") &&
+    (data.name === globalCommand.name || data.name === settingsCommand.name) &&
     (data.options === undefined || (Array.isArray(data.options) && data.options.length === 0))
   )
     return { name: "首页", values: {} as Record<string, string> };
   if (data.type !== 1 || !Array.isArray(data.options) || data.options.length !== 1) return;
   const item: unknown = data.options[0];
   if (!record(item) || item.type !== 1) return;
-  if (item.name === "解散招募") return;
+  if (item.value !== undefined) return;
   const list =
     data.name === mysteryCommand.name
       ? mysteryCommand.options
-      : data.name === settingsCommand.name
-        ? settingsCommand.options
-        : data.name === "游戏管理"
-          ? adminControls
-          : [];
+      : data.name === areaManagement.name
+        ? areaManagement.options
+        : [];
   const cmd = list.find((c) => c.name === item.name);
   const args = item.options ?? [];
   if (!cmd || !Array.isArray(args)) return;

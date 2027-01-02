@@ -79,9 +79,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         item.guildId === guildId &&
         isId(item.channelId) &&
         isId(item.parentId) &&
-        (areaAllowed(rules, [item.channelId, item.parentId]) ||
-          rules.allowedIds.includes(item.parentId)) &&
-        !candidates.has(item.channelId)
+        areaAllowed(rules, [item.channelId, item.parentId])
       )
         candidates.set(item.channelId, item.parentId);
     }
@@ -117,14 +115,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       if ((continuing || expected !== undefined) && parentId !== expected) return;
       const parent = parentId ? await channel(parentId) : undefined;
       const area = describeArea(guildId, id, raw, parent);
-      const resolved =
-        area.kind === "thread" &&
-        parentId &&
-        rules.allowedIds.includes(parentId) &&
-        ports.classifyText
-          ? await ports.classifyText(parent, parentId)
-          : rules;
-      if (!continuing && !areaAllowed(resolved, area.parentId ? [id, area.parentId] : [id])) return;
+      if (!continuing && !areaAllowed(rules, area.parentId ? [id, area.parentId] : [id])) return;
       const channelType = raw.type;
       async function grant(person: string, op: "join" | "invite" | "recruit" | "withdraw") {
         if (!open(signal, revision)) return;
@@ -247,6 +238,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
           typeof state.publicSlots === "number" &&
           state.publicSlots > 0 &&
           (await ports.authorize(sender.auth)) === true &&
+          ports.recruitAllowed?.(channelId, place.area.parentId, game) === true &&
           open(signal, revision)
         );
       },
@@ -302,6 +294,7 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
         ("game" in input && input.game !== state.game) ||
         !ports.enabledGames.includes(state.game) ||
         !matchesGame(state, state.game) ||
+        !ports.recruitAllowed(channelId, place.area.parentId, state.game) ||
         !Array.isArray(features) ||
         !features.includes("friends") ||
         (delivery === "dm" && !features.includes("dm")) ||
@@ -318,11 +311,13 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
       result = state;
     }
     if (!result?.game) return "denied";
+    const game = result.game;
     const permitted = async () => {
       if (!open(signal, revision) || (await ports.authorize(sender.auth)) !== true) return false;
       for (const auth of recipients) if ((await ports.authorize(auth)) !== true) return false;
       return (
-        open(signal, revision) && ports.recruitAllowed?.(channelId, place.area.parentId) === true
+        open(signal, revision) &&
+        ports.recruitAllowed?.(channelId, place.area.parentId, game) === true
       );
     };
     // sendInvite 仍由房间服务核实房主、目标和单次投递。只传回确认状态，不返回邀请内容。
@@ -366,7 +361,11 @@ export function createWebBridge(ports: BotPorts<FriendResult>, rest: Rest, sourc
           )
             throw Error();
           for (const target of targets) if (!(await current.grant(target, "join"))) throw Error();
-          if (!open(signal, revision) || confirmed.some((i) => i.expiresAt * 1000 <= Date.now()))
+          if (
+            !open(signal, revision) ||
+            !ports.recruitAllowed?.(channelId, place.area.parentId, game) ||
+            confirmed.some((i) => i.expiresAt * 1000 <= Date.now())
+          )
             throw Error();
         }
         await sources.publish(source, dest, team, body);

@@ -1,4 +1,3 @@
-import { isId } from "../config.js";
 import { record } from "../discord-rest.js";
 import type { MysteryGame } from "./access.js";
 export type Interaction = {
@@ -8,20 +7,18 @@ export type Interaction = {
   event: Record<string, unknown>;
   data: Record<string, unknown>;
 };
-export type Group = "table" | "mystery";
 type Input = { title: string; label: string; max: number; multi?: boolean };
 type Action = { kind: number; values?: string[]; max?: number; min?: number; input?: Input };
 export interface Menu {
   actor: string;
   channel: string;
   admin: boolean;
-  targets: string[];
+  target: string;
+  direct?: boolean;
+  guildName?: string;
   page: string;
-  group: Group;
   offset: number;
-  filter: string;
-  scope: string;
-  draft: Partial<Record<Group, string>>;
+  pending?: string[];
   cool: MysteryGame | "mystery";
   param: string;
   actions: Map<string, Action>;
@@ -31,13 +28,9 @@ export function start(actor: string, channel: string, admin: boolean): Menu {
     actor,
     channel,
     admin,
-    targets: [channel],
+    target: channel,
     page: admin ? "home" : "owner",
-    group: "mystery",
     offset: 0,
-    filter: "全部",
-    scope: "",
-    draft: {},
     cool: "mystery",
     param: "",
     actions: new Map(),
@@ -47,7 +40,7 @@ export function controls(menu: Menu, id: string) {
   const rows: { type: number; components: unknown[] }[] = [];
   const add = (name: string, spec: Action) => {
     menu.actions.set(name, spec);
-    return "ma:" + id + ":" + name;
+    return `ma:${id}:${name}`;
   };
   const row = (...items: unknown[]) => {
     const components = items.filter(Boolean);
@@ -62,29 +55,25 @@ export function controls(menu: Menu, id: string) {
     placeholder: string,
     options: { label: string; value: string; default?: boolean }[],
     multi = false,
+    input?: Input,
   ) {
     if (!options.length) return;
     const limits = { min: multi ? 0 : 1, max: multi ? options.length : 1 };
     row({
       type: 3,
-      custom_id: add(name, { kind: 3, values: options.map((o) => o.value), ...limits }),
+      custom_id: add(name, {
+        kind: 3,
+        values: options.map((o) => o.value),
+        ...limits,
+        ...(input ? { input } : {}),
+      }),
       placeholder,
       options,
       min_values: limits.min,
       max_values: limits.max,
     });
   }
-  function channels() {
-    row({
-      type: 8,
-      custom_id: add("channels", { kind: 8, min: 1, max: 5 }),
-      channel_types: [0, 15, 11, 12],
-      placeholder: "选择频道或论坛 • 最多 5 个",
-      min_values: 1,
-      max_values: 5,
-    });
-  }
-  return { rows, row, button, select, channels };
+  return { rows, row, button, select };
 }
 export function privateMenu(app: string) {
   const sessions = new Map<string, Menu>();
@@ -136,16 +125,16 @@ export function privateMenu(app: string) {
           list.length < (action.min ?? 1) ||
           list.length > (action.max ?? 1) ||
           new Set(list).size !== list.length ||
-          !list.every(
-            (v) =>
-              typeof v === "string" && (action.kind === 8 ? isId(v) : action.values?.includes(v)),
-          )
+          !list.every((v) => typeof v === "string" && action.values?.includes(v))
         )
           return;
         values.push(...list);
       }
     }
-    return { id, key, menu, input, text, values };
+    // 同一个冷却菜单只有「自定义」选项需要弹窗。
+    const modal =
+      action.kind === 3 && ctx.event.type === 3 && values[0] !== "custom" ? undefined : input;
+    return { id, key, menu, input: modal, text, values };
   }
   const reserved = new WeakMap<Interaction, NonNullable<ReturnType<typeof match>>>();
   function check(ctx: Interaction) {

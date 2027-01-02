@@ -128,23 +128,31 @@ function fixture(type = 11, controls = false) {
       data: { guild_id: "20", id: "80", type: 1, name: "游戏", options: [{ type: 1, name }] },
     });
   }
-  function manage(name: string, target: string) {
-    return send(manager, {
-      type: 2,
-      data: {
-        guild_id: "20",
-        id: "81",
-        type: 1,
-        name: "游戏管理",
-        options: [
-          {
-            type: 2,
-            name: "区域",
-            options: [{ type: 1, name, options: [{ name: "id", type: 3, value: target }] }],
-          },
-        ],
+
+  // 已下线的管理指令不再作为测试夹具。直接使用原配置接口准备旧版数据。
+  function manage(name: "授权" | "排除" | "全论坛开启", target: string) {
+    return areas.manage(
+      {
+        guildId: "20",
+        channelId: "30",
+        parentId: "31",
+        channelType: type,
+        actorId: manager.user.id,
+        roleIds: manager.roles,
+        op: "admin",
+        proof: {
+          guildId: "20",
+          channelId: "30",
+          actorId: manager.user.id,
+          canView: true,
+          ancestorIds: ["31"],
+        },
       },
-    });
+      name === "排除" ? "exclude" : name === "授权" ? "allow" : "forum",
+      target,
+      data.get(`/channels/${target}`),
+      target === "30" ? data.get("/channels/31") : undefined,
+    );
   }
   function click(reply: Record<string, unknown>, member = owner) {
     const { components } = reply;
@@ -180,7 +188,7 @@ function fixture(type = 11, controls = false) {
 it("管理组排除区域只影响新组局，不代替发起人取消招募", async () => {
   const f = fixture(11, true);
   try {
-    await f.manage("排除", "36");
+    await expect(f.manage("排除", "36")).rejects.toThrow();
     expect(f.request).not.toHaveBeenCalled();
     const reply = await f.manage("排除", "31");
     expect(reply).not.toHaveProperty("closedArea");
@@ -212,7 +220,7 @@ it("旧按钮仍核对上级禁用，原自助关闭只修改区域配置，不�
   }
 });
 it.each([11, 12])(
-  "旧文字频道授权在类型 %i 的子区首次交互核实后继续生效，保留其它记录",
+  "旧文字频道授权不下传类型 %i 的子区，首次交互不重写父级或其它记录",
   async (type) => {
     const f = fixture(type);
     await writeFile(
@@ -226,16 +234,19 @@ it.each([11, 12])(
     );
     f.data.set("/channels/31", { ...forum, type: 0 });
     f.data.set("/channels/30", { ...topic, type });
-    await f.command("面板");
-    expect(f.request).toHaveBeenCalledTimes(1);
+    const tip = await f.command("面板");
+    expect(JSON.stringify(tip)).toContain("默认关闭");
+    expect(f.request).not.toHaveBeenCalled();
     expect(await fixture().areas.read()).toEqual({
       guildId: "20",
-      allowedIds: ["33"],
+      allowedIds: ["31", "33"],
       excludedIds: ["35"],
-      textIds: ["31"],
     });
-    expect(f.areas.allowed("30", "31")).toBe(true);
+    expect(f.areas.allowed("30", "31")).toBe(false);
     expect(f.areas.allowed("35", "31")).toBe(false);
+    expect(f.areas.allowed("31")).toBe(true);
+    await f.click(tip);
+    expect(f.areas.allowed("30", "31")).toBe(true);
   },
 );
 it("默认关闭只提示帖主开启本帖，无需公开发面板，重建路由仍能进游戏，关闭后阻止新组局", async () => {
@@ -329,25 +340,25 @@ it.each(["30", "31"])("管理排除 %s 优先于此前的私密按钮和后续�
   const reply = await f.command("开放状态");
   await f.manage("排除", target);
   expect((await f.areas.read()).excludedIds).toEqual([target]);
-  const reason = target === "30" ? "排除本帖" : "排除整个论坛";
+  const reason = target === "30" ? "已禁止本帖" : "已禁止整个论坛";
   expect(JSON.stringify(await f.click(reply))).toContain(reason);
   expect(JSON.stringify(await fixture().command("自助开启"))).toContain(reason);
   expect(f.areas.allowed("30", "31")).toBe(false);
   expect(await f.areas.read()).toEqual({ guildId: "20", allowedIds: [], excludedIds: [target] });
 });
 
-it("管理组直接授权帖子后，帖主不能撤掉授权，单帖排除也无法自行解除", async () => {
+it("旧版单帖普通授权由帖主决定是否保留，单帖强制禁止无法自行解除", async () => {
   const f = fixture();
   await f.command("自助开启");
   await f.manage("授权", "30");
-  expect(JSON.stringify(await f.command("自助关闭"))).toContain("管理组直接授权");
+  expect(JSON.stringify(await f.command("自助关闭"))).toContain("已关闭");
   expect(await fixture().areas.read()).toEqual({
     guildId: "20",
-    allowedIds: ["30"],
+    allowedIds: [],
     excludedIds: [],
   });
   await f.manage("排除", "30");
-  expect(JSON.stringify(await fixture().command("自助开启"))).toContain("管理组已排除本帖");
+  expect(JSON.stringify(await fixture().command("自助开启"))).toContain("管理组已禁止本帖");
   expect(f.areas.allowed("30", "31")).toBe(false);
 });
 it("仅查询不要求玩家身份组，普通成员在未开放的帖子得到联系帖主的提示", async () => {
@@ -360,13 +371,52 @@ it("仅查询不要求玩家身份组，普通成员在未开放的帖子得到�
   expect(text).not.toContain("开启本帖游戏");
   expect(await readdir(directory)).toEqual([]);
 });
-it("普通论坛授权不替代帖主决定，全论坛开启仅能由管理覆盖，帖主不可关闭", async () => {
+it("普通论坛授权和旧版全论坛开启都不能替代帖主决定", async () => {
   const f = fixture();
   await f.manage("授权", "31");
   expect(f.areas.allowed("30", "31")).toBe(false);
   await f.manage("全论坛开启", "31");
-  expect(JSON.stringify(await f.command("自助关闭"))).toContain("管理组全论坛开启");
+  expect(JSON.stringify(await f.command("自助关闭"))).toContain("已关闭");
   expect((await f.areas.read()).forumIds).toEqual(["31"]);
-  expect(f.areas.allowed("30", "31")).toBe(true);
-  expect(f.areas.allowed("32", "31")).toBe(true);
+  expect(f.areas.allowed("30", "31")).toBe(false);
+  expect(f.areas.allowed("32", "31")).toBe(false);
+  expect(f.areas.allowed("31")).toBe(true);
+});
+
+it("已发快捷按钮不能重新开启已主动清空的桌游，也不能解除单款限制", async () => {
+  const f = fixture();
+  const card = await f.command("开放状态");
+  const file = join(directory, "game-access.json");
+  await writeFile(
+    file,
+    JSON.stringify({ areas: { "30": { owner: { table: false } } }, cooldowns: {} }),
+  );
+  expect(JSON.stringify(await f.click(card))).toContain("/游戏设置");
+  expect(f.areas.allowed("30", "31")).toBe(false);
+  await writeFile(
+    file,
+    JSON.stringify({ areas: { "31": { manager: { x1: false } } }, cooldowns: {} }),
+  );
+  await fixture().click(card);
+  expect(f.areas.tableAllowed("30", "31", "x1")).toBe(false);
+  expect(f.areas.tableAllowed("30", "31", "d1")).toBe(true);
+  expect(f.request).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["20", "全服"],
+  ["31", "整个论坛"],
+  ["30", "本帖"],
+])("旧快捷入口说明 %s 的桌游禁止来源，不改变普通设置", async (id, source) => {
+  const f = fixture();
+  const reply = await f.command("开放状态");
+  await writeFile(
+    join(directory, "game-access.json"),
+    JSON.stringify({ areas: { [id]: { manager: { table: false } } }, cooldowns: {} }),
+  );
+  const text = JSON.stringify(await f.click(reply));
+  expect(text).toContain(source);
+  expect(text).not.toContain("开启本帖游戏");
+  expect((await f.areas.read()).ownerIds).toBeUndefined();
+  expect(f.request).not.toHaveBeenCalled();
 });

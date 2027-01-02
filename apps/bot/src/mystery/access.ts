@@ -11,6 +11,7 @@ export type AccessArea = {
   channelId: string;
   parentId?: string;
   excluded: boolean;
+  excludedId?: string;
   tableAllowed: boolean;
 };
 type Actor = "manager" | "owner" | "member";
@@ -90,35 +91,117 @@ function manage(area: AccessArea, actor: Actor) {
 function category(target: AccessTarget) {
   return target === "mystery" || isMystery(target) ? "mystery" : "table";
 }
-function denied(state: GameAccess, area: AccessArea, target: AccessTarget) {
-  const ban = (id: string) =>
-    state.areas[id]?.manager?.[target] === false ||
-    state.areas[id]?.manager?.[category(target)] === false;
-  return (
-    ban(area.channelId) ||
-    !!(area.parentId && ban(area.parentId)) ||
-    !!(area.guildId && ban(area.guildId))
-  );
+function groupKeys(target: AccessTarget): readonly GameKey[] {
+  return category(target) === "table" ? tableGames : mysteryGames;
 }
-// 五人与八人共用一款桌游的开关，保留服务端分别识别的两种开桌规格。
-function keys(target: AccessTarget): readonly AccessTarget[] {
+function keys(target: AccessTarget): readonly GameKey[] {
+  if (target === "table" || target === "mystery") return groupKeys(target);
   return target === "fh5" || target === "fh8" ? ["fh5", "fh8"] : [target];
 }
-export function gameOpen(state: GameAccess, area: AccessArea, target: AccessTarget): boolean {
-  return keys(target).every((key) => open(state, area, key));
-}
-function open(state: GameAccess, area: AccessArea, target: AccessTarget): boolean {
-  if (!available(area) || !targets.includes(target) || denied(state, area, target)) return false;
+
+// 旧管理多选保存完整的一组布尔值。把它当成本区普通选择，不能把未选项当作下级禁令。
+// 旧整类禁止和稀疏单项禁止继续保留。新写入只在 manager 中存 false，满组压缩为组键，
+// owner 存普通选择。沿用原备份格式，读取旧数据时不写盘。
+function localSwitches(setting: Setting | undefined, target: AccessTarget) {
   const group = category(target);
-  // 桌游只能收窄原区域授权。普通论坛授权不会自动传播给其他帖子。
-  if (group === "table" && area.tableAllowed !== true) return false;
-  const local = state.areas[area.channelId];
-  const parent = area.parentId ? state.areas[area.parentId]?.manager : undefined;
-  const guild = area.guildId ? state.areas[area.guildId]?.manager : undefined;
-  const allow = (key: AccessTarget, fallback: boolean) =>
-    local?.manager?.[key] ?? local?.owner?.[key] ?? parent?.[key] ?? guild?.[key] ?? fallback;
-  return allow(group, group === "table") && (target === group || allow(target, true));
+  const entries = groupKeys(target);
+  const { manager = {}, owner = {} } = setting ?? {};
+  const batch = entries.every((k) => manager[k] !== undefined);
+  const blocked = new Set<GameKey>();
+  const ordinary: Switches = {};
+  const enabled = manager[group] === true ? true : owner[group];
+  if (enabled !== undefined) ordinary[group] = enabled;
+  for (const k of entries) {
+    if (manager[group] === false || (!batch && manager[k] === false)) blocked.add(k);
+    const choice = batch || manager[k] === true ? manager[k] : owner[k];
+    if (choice !== undefined) ordinary[k] = choice;
+  }
+  return { blocked, ordinary };
 }
+
+function saveGroup(
+  setting: Setting,
+  target: AccessTarget,
+  ordinary: Switches,
+  blocked: Set<GameKey>,
+) {
+  const group = category(target);
+  const entries = groupKeys(target);
+  setting.owner ??= {};
+  const owner = setting.owner;
+  setting.manager ??= {};
+  const manager = setting.manager;
+  for (const key of [group, ...entries] as const) {
+    delete manager[key];
+    delete owner[key];
+    if (ordinary[key] !== undefined) owner[key] = ordinary[key];
+  }
+  if (blocked.size === entries.length) manager[group] = false;
+  else for (const k of blocked) manager[k] = false;
+  if (!Object.keys(manager).length) delete setting.manager;
+  if (!Object.keys(owner).length) delete setting.owner;
+}
+
+export function localBan(state: GameAccess, id: string, target: AccessTarget): boolean {
+  const { blocked } = localSwitches(state.areas[id], target);
+  if (target === "table" || target === "mystery")
+    return keys(target).every((key) => blocked.has(key));
+  return keys(target).some((k) => blocked.has(k));
+}
+
+export function banSource(
+  state: GameAccess,
+  area: AccessArea,
+  target: AccessTarget,
+): string | undefined {
+  const excluded = area.excluded ? (area.excludedId ?? area.channelId) : undefined;
+  for (const id of [area.guildId, area.parentId, area.channelId]) {
+    if (id && (id === excluded || localBan(state, id, target))) return id;
+  }
+  return undefined;
+}
+
+// 仅管理路由可调用。增删本级禁止不改变普通勾选，不修改其余层级。
+export function setBan(
+  state: GameAccess,
+  area: AccessArea,
+  target: AccessTarget,
+  blocked: boolean,
+): boolean {
+  if (
+    !available({ ...area, excluded: false }) ||
+    !targets.includes(target) ||
+    typeof blocked !== "boolean"
+  )
+    return false;
+  const local = state.areas[area.channelId] ?? {};
+  state.areas[area.channelId] = local;
+  const current = localSwitches(local, target);
+  for (const key of keys(target)) {
+    if (blocked) current.blocked.add(key);
+    else current.blocked.delete(key);
+  }
+  saveGroup(local, target, current.ordinary, current.blocked);
+  return true;
+}
+
+export function ordinaryOpen(state: GameAccess, area: AccessArea, target: AccessTarget): boolean {
+  if (!targets.includes(target)) return false;
+  const group = category(target);
+  const { ordinary } = localSwitches(state.areas[area.channelId], target);
+  if (!(ordinary[group] ?? (group === "table" && area.tableAllowed))) return false;
+  const selected = (key: GameKey) => ordinary[key] !== false;
+  return target === group ? keys(target).some(selected) : keys(target).every(selected);
+}
+
+export function gameOpen(state: GameAccess, area: AccessArea, target: AccessTarget): boolean {
+  if (!available(area) || !targets.includes(target)) return false;
+  if (target === "table" || target === "mystery")
+    return keys(target).some((k) => gameOpen(state, area, k));
+  if (category(target) === "table" && area.tableAllowed !== true) return false;
+  return !banSource(state, area, target) && ordinaryOpen(state, area, target);
+}
+
 export function setGameOpen(
   state: GameAccess,
   area: AccessArea,
@@ -133,24 +216,32 @@ export function setGameOpen(
     (enabled !== null && typeof enabled !== "boolean")
   )
     return false;
-  const controls = keys(target);
-  if (actor === "owner" && enabled === true && controls.some((key) => denied(state, area, key)))
-    return false;
-  const setting = state.areas[area.channelId] ?? {};
-  state.areas[area.channelId] = setting;
-  // 管理员在本级明确开启时，不能向帖主回执一个实际无效的关闭。
   if (
     actor === "owner" &&
-    enabled !== null &&
-    controls.some((key) => setting.manager?.[key] !== undefined)
+    enabled === true &&
+    keys(target).some((key) => banSource(state, area, key))
   )
     return false;
-  setting[actor] ??= {};
-  const switches = setting[actor];
-  for (const key of controls) {
-    if (enabled === null) delete switches[key];
-    else switches[key] = enabled;
+  const local = state.areas[area.channelId] ?? {};
+  state.areas[area.channelId] = local;
+  const { ordinary, blocked } = localSwitches(local, target);
+  const group = category(target);
+  if (target === group) {
+    if (enabled === null) delete ordinary[group];
+    else ordinary[group] = enabled;
+  } else {
+    // 首次逐款保存时展开旧大类，初始化为原普通选择，不给被隐藏的选项额外授权。
+    if (enabled !== null) {
+      if (!(ordinary[group] ?? (group === "table" && area.tableAllowed)))
+        for (const key of groupKeys(target)) ordinary[key] = false;
+      ordinary[group] = true;
+    }
+    for (const key of keys(target)) {
+      if (enabled === null) delete ordinary[key];
+      else ordinary[key] = enabled;
+    }
   }
+  saveGroup(local, target, ordinary, blocked);
   return true;
 }
 export function setCooldown(
@@ -179,12 +270,7 @@ export function cooldownMinutes(state: GameAccess, area: AccessArea, game: Myste
     const values = state.areas[id]?.minutes;
     return values?.[game] ?? values?.mystery;
   }
-  return (
-    local(area.channelId) ??
-    (area.parentId ? local(area.parentId) : undefined) ??
-    (area.guildId ? local(area.guildId) : undefined) ??
-    15
-  );
+  return local(area.channelId) ?? (area.guildId ? local(area.guildId) : undefined) ?? 15;
 }
 export function cooldownUntil(state: GameAccess, actorId: string, game: MysteryGame, now: number) {
   const until = state.cooldowns[`${actorId}:${game}`] ?? 0;

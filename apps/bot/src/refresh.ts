@@ -11,7 +11,6 @@ import { panelBinding } from "./panel-binding.js";
 export async function refreshPublished(
   ports: Pick<
     BotPorts<FriendResult>,
-    | "classifyText"
     | "guildId"
     | "applicationId"
     | "panelDirectory"
@@ -48,10 +47,6 @@ export async function refreshPublished(
         ? await rest("GET", `/channels/${target.parent_id}`)
         : undefined;
     const area = describeArea(guildId, channelId, target, parent);
-    if (area.kind === "thread" && area.parentId && !allowed(channelId, area.parentId)) {
-      signal.throwIfAborted();
-      await ports.classifyText?.(parent, area.parentId);
-    }
     if (area.kind === "forum" || !allowed(channelId, area.parentId)) continue;
     // 只有 Discord 明确确认原消息已不存在，才保留其绑定、继续更新下一张。
     let original: unknown;

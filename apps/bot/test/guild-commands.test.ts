@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { type Rest, record } from "../src/discord-rest.js";
-import { areaGroup, guildCommands, slash } from "../src/guild-commands.js";
+import { areaGroup, ensureManagementId, guildCommands, slash } from "../src/guild-commands.js";
 import { adminControls, parseMystery, settingsCommand } from "../src/mystery/commands.js";
 
 const path = "/applications/10/guilds/20/commands";
@@ -41,14 +41,26 @@ async function installed() {
   return { ...f, admin, player };
 }
 
+function expectArea(item: Record<string, unknown>) {
+  const options = children(item);
+  expect(options.map((row) => row.name)).toEqual(["设置", "关闭", "开启", "查看"]);
+  for (const child of options) {
+    expect(child.type).toBe(1);
+    expect(children(child)).toEqual([
+      { name: "区域id", type: 3, description: expect.any(String), required: true },
+    ]);
+  }
+}
+
 function legacy(f: Awaited<ReturnType<typeof installed>>) {
+  f.admin.description = "管理本服游戏面板";
   f.admin.options = structuredClone([...previous, areaGroup(true), ...adminControls]);
 }
-it("新装两个无参入口，旧版只按精确形状兼容，保持父指令编号", async () => {
+it("新装区域四个子指令及两个无参入口，旧版只按精确形状兼容，保持父指令编号", async () => {
   const f = await installed();
   const owner = f.rows.find((x) => x.name === "游戏设置");
   if (!owner) throw Error();
-  expect(children(f.admin)).toEqual([]);
+  expectArea(f.admin);
   expect(children(owner)).toEqual([]);
   legacy(f);
   owner.options = structuredClone(settingsCommand.options);
@@ -57,7 +69,7 @@ it("新装两个无参入口，旧版只按精确形状兼容，保持父指令�
   f.rest.mockClear();
   expect(await f.run(true)).toEqual(ids);
   expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "PATCH", "GET"]);
-  expect(children(f.admin)).toEqual([]);
+  expectArea(f.admin);
   expect(children(owner)).toEqual([]);
   f.rest.mockClear();
   expect(await f.run(true)).toEqual(ids);
@@ -138,6 +150,7 @@ it("兼容旧版面板和区域指令，名单和参数精确匹配", async () =
 it("精确旧版只更新原管理指令，启动不迁移，注册后重新读取并核对", async () => {
   const f = await installed();
   const player = structuredClone(f.player);
+  f.admin.description = "管理本服游戏面板";
   f.admin.options = structuredClone(previous);
   await expect(f.run()).rejects.toMatchObject({ code: "BOT_CONFIG" });
   expect(f.rest.mock.calls).toEqual([["GET", path]]);
@@ -150,7 +163,7 @@ it("精确旧版只更新原管理指令，启动不迁移，注册后重新读�
   ]);
   expect(f.rows[0]).toEqual(notice);
   expect(f.player).toEqual(player);
-  expect(children(f.admin)).toEqual([]);
+  expectArea(f.admin);
 });
 
 it("启动兼容旧版小游戏管理命令，仅注册流程移除旧选项，选项按顺序核对", async () => {
@@ -173,7 +186,7 @@ it("启动兼容旧版小游戏管理命令，仅注册流程移除旧选项，�
   f.rest.mockClear();
   expect((await f.run(true)).get("游戏管理")).toBe(f.admin.id);
   expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "GET"]);
-  expect(children(f.admin)).toEqual([]);
+  expectArea(f.admin);
   legacy(f);
   const latest = children(f.admin).at(-1);
   if (!latest) throw Error();
@@ -209,6 +222,7 @@ it("空默认字段不触发改写，重复同名或与公告共用 ID 则停止
 
 it("玩家父指令出现其他业务时，不能借区域增补覆盖玩家或管理指令", async () => {
   const f = await installed();
+  f.admin.description = "管理本服游戏面板";
   f.admin.options = structuredClone(previous);
   children(f.player).push({ type: 1, name: "公告", description: "保留原业务" });
   await expect(f.run(true)).rejects.toMatchObject({ code: "BOT_CONFIG" });
@@ -218,6 +232,7 @@ it("玩家父指令出现其他业务时，不能借区域增补覆盖玩家或�
 it("已写入但回读丢失区域组或指令换号时停止，不自动重写", async () => {
   for (const change of [{ id: "909" }, { options: previous }]) {
     const f = await installed();
+    f.admin.description = "管理本服游戏面板";
     f.admin.options = structuredClone(previous);
     const original = f.rest.getMockImplementation();
     if (!original) throw Error();
@@ -298,5 +313,80 @@ it("只识别升级前的指令结构，不再执行旧的代解散子指令", (
         ],
       }),
     ).toBeUndefined();
+  }
+});
+
+it("四指令升级保留原编号，启动不写入，重新注册不重复；缓存仅在新指令首次命中时更新", async () => {
+  const f = await installed();
+  f.rows.splice(
+    f.rows.findIndex((r) => r.name === "全服游戏管理"),
+    1,
+  );
+  f.admin.description = "管理本服游戏面板";
+  delete f.admin.options;
+  const cache = await f.run();
+  expect(cache.size).toBe(4);
+  expect(f.rest.mock.calls).toEqual([["GET", path]]);
+  f.rest.mockClear();
+  const target = await f.run(true);
+  expect([...target]).toEqual([...cache, ["全服游戏管理", "305"]]);
+  expect(f.rest.mock.calls.map(([method]) => method)).toEqual(["GET", "PATCH", "POST", "GET"]);
+  expect(f.rest.mock.calls[1]?.[1]).toBe(`${path}/302`);
+  expectArea(f.admin);
+  expect(children(f.rows.find((row) => row.name === "全服游戏管理") ?? {})).toEqual([]);
+  f.rest.mockClear();
+  expect(await f.run(true)).toEqual(target);
+  f.rest.mockClear();
+  const event = { type: 1, name: "全服游戏管理", guild_id: "20", id: "305" };
+  for (const patch of [{ name: "游戏管理" }, { guild_id: "999" }, { type: 2 }, { id: 305 }]) {
+    expect(await ensureManagementId(f.rest, "10", "20", cache, { ...event, ...patch })).toBe(cache);
+  }
+  expect(f.rest).not.toHaveBeenCalled();
+  const next = await ensureManagementId(f.rest, "10", "20", cache, event);
+  expect(next).toEqual(target);
+  expect(await ensureManagementId(f.rest, "10", "20", next, event)).toBe(next);
+  expect(f.rest.mock.calls).toEqual([["GET", path]]);
+});
+
+it("全服入口不能借陌生 ID 或串服缓存更新映射", async () => {
+  const f = await installed();
+  const cache = await f.run();
+  cache.delete("全服游戏管理");
+  const event = { type: 1, name: "全服游戏管理", guild_id: "20", id: "999" };
+  expect(await ensureManagementId(f.rest, "10", "20", cache, event)).toBe(cache);
+  cache.set("游戏设置", "670");
+  expect(await ensureManagementId(f.rest, "10", "20", cache, { ...event, id: "305" })).toBe(cache);
+});
+
+it("区域指令要求必填字符串，保留 19 位 ID 精度；旧入口和高级子指令不再执行", () => {
+  const id = "1234567890123456789";
+  for (const name of ["设置", "关闭", "开启", "查看"]) {
+    const arg = { name: "区域id", type: 3, value: id };
+    const event = (options: unknown[]) => ({
+      name: "游戏管理",
+      type: 1,
+      options: [{ type: 1, name, options }],
+    });
+    expect(parseMystery(event([arg]))).toEqual({ name, values: { 区域id: id } });
+    for (const options of [
+      [],
+      [arg, arg],
+      [{ ...arg, value: "" }],
+      [{ ...arg, type: 4 }],
+      [{ ...arg, value: 42 }],
+      [{ ...arg, name: "区域" }],
+    ]) {
+      expect(parseMystery(event(options))).toBeUndefined();
+    }
+  }
+  expect(parseMystery({ name: "游戏管理", type: 1 })).toBeUndefined();
+  for (const name of ["游戏设置", "全服游戏管理"]) {
+    expect(parseMystery({ name, type: 1 })).toEqual({ name: "首页", values: {} });
+    expect(
+      parseMystery({ name, type: 1, options: [{ type: 1, name: "重置战绩" }] }),
+    ).toBeUndefined();
+  }
+  for (const name of ["游戏设置", "游戏管理"]) {
+    expect(parseMystery({ name, type: 1, options: [{ type: 1, name: "参数" }] })).toBeUndefined();
   }
 });

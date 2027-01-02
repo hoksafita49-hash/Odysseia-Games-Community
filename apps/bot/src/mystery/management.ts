@@ -3,21 +3,19 @@ import { describeArea } from "../area-directory.js";
 import { isId } from "../config.js";
 import { type Rest, record } from "../discord-rest.js";
 import { mysteryGames } from "./access.js";
-import { names } from "./commands.js";
-import { type Interaction, type Menu, privateMenu, start } from "./controls.js";
-import { type Location, regions, renderDesk } from "./desk-view.js";
+import { names, parseMystery } from "./commands.js";
+import { type Interaction, privateMenu, start } from "./controls.js";
+import { type Location, renderDesk } from "./desk-view.js";
 import type { AreaStore, settings, Table } from "./settings.js";
 import type { Store } from "./store.js";
 
-function address(text: string, guild: string) {
-  if (isId(text) && text !== guild) return text;
-  const match =
-    /^https:\/\/(?:(?:canary|ptb)\.)?discord\.com\/channels\/(\d+)\/(\d+)(?:\/\d+)?\/?(?:\?[^\s]*)?$/.exec(
-      text,
-    );
-  if (match?.[1] === guild && isId(match[2]) && match[2] !== guild) return match[2];
-  return undefined;
-}
+const pages = new Map([
+  ["设置", "area"],
+  ["关闭", "ban"],
+  ["开启", "unban"],
+  ["查看", "status"],
+]);
+
 export function management(
   store: Store,
   areas: AreaStore,
@@ -28,34 +26,23 @@ export function management(
 ) {
   const sessions = privateMenu(store.state.app);
   const guild = store.state.guild;
-  const cached = new Map<string, { until: number; area: Location }>();
   async function fetchArea(id: string, actor: string): Promise<Location> {
-    if (id === guild) return { id, guildId: guild, name: "全服", kind: "guild", owner: false };
+    const guildId = guild;
+    if (id === guildId) return { id, guildId, name: "全服", kind: "guild", owner: false };
     if (!isId(id)) throw Error("区域无效");
-    const channel = await rest("GET", "/channels/" + id);
-    if (!record(channel) || channel.guild_id !== guild || channel.id !== id)
+    const channel = await rest("GET", `/channels/${id}`);
+    if (!record(channel) || channel.guild_id !== guildId || channel.id !== id)
       throw Error("区域无效");
     const parent =
       (channel.type === 11 || channel.type === 12) && isId(channel.parent_id)
-        ? await rest("GET", "/channels/" + channel.parent_id)
+        ? await rest("GET", `/channels/${channel.parent_id}`)
         : undefined;
-    const dest = describeArea(guild, id, channel, parent);
-    return { ...dest, owner: !!dest.parentId && channel.owner_id === actor };
-  }
-  async function directory(ids: string[], refresh: boolean) {
-    const entries: (Location | string)[] = [];
-    for (const id of ids) {
-      const item = cached.get(id);
-      if (!refresh && item && item.until > Date.now()) {
-        entries.push(item.area);
-        continue;
-      }
-      const area = await fetchArea(id, "").catch(() => null);
-      if (area) cached.set(id, { area, until: Date.now() + 120000 });
-      else cached.delete(id);
-      entries.push(area ?? id);
-    }
-    return entries;
+    const area = describeArea(guildId, id, channel, parent);
+    return {
+      ...area,
+      owner: !!area.parentId && channel.owner_id === actor,
+      ...(record(parent) && typeof parent.name === "string" ? { parentName: parent.name } : {}),
+    };
   }
   async function respond(
     ctx: Interaction,
@@ -66,64 +53,130 @@ export function management(
     const { channel, actor, data, id } = ctx;
     const action = sessions.take(ctx);
     if (ctx.event.type !== 2 && !action) return "请重新打开设置。";
-    const s: Menu = action?.menu ?? start(actor, channel, data.name === "游戏管理");
+    const s = action?.menu ?? start(actor, channel, data.name !== "游戏设置");
     if (s.admin && !manager) return "仅管理组及开发者可操作。";
+    if (!action) {
+      if (data.name === "游戏管理") {
+        const cmd = parseMystery(data);
+        const page = cmd && pages.get(cmd.name);
+        const target = cmd?.values.区域id;
+        if (!page || !isId(target) || target === guild) return "请填写有效的区域 ID。";
+        s.page = page;
+        s.target = target;
+        s.direct = true;
+      } else if (data.name === "全服游戏管理") s.target = guild;
+      else if (data.name !== "游戏设置") return "请重新打开设置。";
+    }
+    if (!s.admin && s.target !== channel) return "仅可管理当前帖子或子区。";
     const { key = "", values = [], text = "" } = action ?? {};
     const value = values[0] ?? "";
-    let note = "";
-    const go = (page: string, targets = s.targets) => {
+    const go = (page: string, target = s.target) => {
       s.page = page;
+      s.target = target;
       s.offset = 0;
-      s.targets = targets;
-      s.scope = "";
-      s.draft = {};
+      delete s.pending;
     };
-    const section = s.admin ? "area" : "owner";
-    const current = s.targets[0] ?? channel;
-    const run = (name: string, args: Record<string, string> = {}, target = current) =>
-      configure(entry, id, s.admin, manager, developer, name, { ...args, 区域: target });
+    let note = "";
     if (key === "back") {
-      switch (s.page) {
-        case "minutes":
-          go("cool");
-          break;
-        case "panels":
-        case "games":
-        case "cool":
-        case "advanced":
-          go(section);
-          break;
-        case "params":
-          go("more", [channel]);
-          break;
-        default:
-          go("home", [channel]);
-      }
-    } else if (["nick", "stats", "more", "directory"].includes(key)) go(key, [channel]);
-    else if (key === "current" || key === "guild" || key === "globalGames")
-      go(key === "globalGames" ? "games" : "area", [key === "current" ? channel : guild]);
-    else if (key === "locate") {
-      const dest = address(text, guild);
-      if (dest) go("area", [dest]);
-      else note = "请粘贴本服频道或帖子链接，或输入区域 ID。";
-    } else if (key === "channels" || key === "listed") {
-      if (values.length && values.every((v) => isId(v) && v !== guild)) go("area", values);
-      else note = "请选择实际区域。";
-    } else if (key === "filter") {
-      s.filter = value;
-      s.offset = 0;
+      if (s.page === "minutes") go("split");
+      else if (s.page === "split") go(!s.admin ? "owner" : s.direct ? "area" : "cool");
+      else if (s.page === "panel") go("panels", guild);
+      else if (s.page === "confirm") go("ban");
+      else if (s.page === "params") go("developer");
+      else if (s.target === guild && (s.page === "ban" || s.page === "unban")) go("limits");
+      else go("home", guild);
+    } else if (
+      ["limits", "cool", "panels", "nick", "stats", "developer", "params", "ban", "unban"].includes(
+        key,
+      )
+    )
+      go(key);
+    else if (key === "locate" || key === "bound") {
+      const id = key === "bound" ? value : text;
+      if (!isId(id) || id === guild) note = "请填写有效的区域 ID。";
+      else go("panel", id);
     } else if (key === "prev" || key === "next")
       s.offset = Math.max(0, s.offset + (key === "prev" ? -1 : 1));
-    else if (key === "here" || key === "children") s.scope = key;
-    else if (/^(table|mystery)[012]$/.test(key))
-      s.draft[key.startsWith("table") ? "table" : "mystery"] =
-        ["默认", "开放", "禁止"][Number(key.at(-1))] ?? "默认";
-    else if (["games", "cool", "panels", "params", "advanced"].includes(key)) go(key);
-    else if (key === "tabTable" || key === "tabMini")
-      s.group = key === "tabTable" ? "table" : "mystery";
-    else if (key === "uniform" || key === "chooseCool") {
-      s.cool = mysteryGames.find((k) => k === value) ?? "mystery";
-      go("minutes");
+    if (!s.admin && (s.target !== channel || !["owner", "split", "minutes"].includes(s.page)))
+      return "仅可管理当前帖子或子区。";
+    if ((s.page === "developer" || s.page === "params") && !developer) return "仅开发者可操作。";
+    const target = await fetchArea(s.target, actor).catch(() => null);
+    if (!target) return "找不到区域或无权访问，请核对区域 ID。";
+    if (s.direct && target.kind === "guild") return "请指定频道、论坛、帖子或子区。";
+    if (s.page === "area" && target.kind !== "text" && target.kind !== "forum")
+      return "设置仅接受文字频道或论坛 ID。帖主请在本帖使用 /游戏设置。";
+    if (!s.admin && !target.owner) s.page = "status";
+    const run = (name: string, args: Record<string, string> = {}) =>
+      configure(entry, id, s.admin, manager, developer, name, {
+        ...args,
+        区域: s.target === guild ? "全服" : s.target,
+      });
+    const offered = (k: string) => s.actions.get(k)?.values ?? [];
+    if (s.page === "area" || s.page === "owner") {
+      if (["table", "mini", "all", "none"].includes(key)) {
+        const selected = key === "all" ? [...offered("table"), ...offered("mini")] : values;
+        note = await run("普通设置", {
+          类别: key === "table" ? "桌游" : key === "mini" ? "小游戏" : "全部",
+          选中: selected.join(","),
+          可选: (key === "table"
+            ? offered("table")
+            : key === "mini"
+              ? offered("mini")
+              : [...offered("table"), ...offered("mini")]
+          ).join(","),
+        });
+      }
+    }
+    if (s.page === "ban" || s.page === "unban" || s.page === "confirm") {
+      const ban = s.page !== "unban";
+      const all = [...offered("lockTable"), ...offered("lockMini")];
+      const chosen =
+        key === "confirmBan"
+          ? s.pending
+          : key === "allTable"
+            ? offered("lockTable")
+            : key === "allMini"
+              ? offered("lockMini")
+              : key === "allGames"
+                ? all
+                : values;
+      if (chosen?.length) {
+        if (
+          ban &&
+          target.kind === "guild" &&
+          key !== "confirmBan" &&
+          (chosen.length > 1 || key.startsWith("all"))
+        ) {
+          go("confirm");
+          s.pending = chosen;
+        } else {
+          note = await run(ban ? "禁止" : "解除禁止", { 选中: chosen.join(",") });
+          if (s.page === "confirm") go("ban");
+        }
+      }
+    }
+    if (["owner", "area", "minutes", "split", "cool"].includes(s.page) && key === "minutes") {
+      if (value === "split") go("split");
+      else {
+        const n = text || value;
+        const which = s.page === "minutes" ? s.cool : "mystery";
+        if (n !== "default" && (!/^\d+$/.test(n) || Number(n) > 1440))
+          note = "请输入 0～1440 间的整数分钟。";
+        else {
+          note = await run("冷却设置", {
+            游戏: names[which],
+            ...(n === "default" ? {} : { 分钟: n }),
+            ...(which === "mystery" ? { 清除: "全部" } : {}),
+          });
+          if (s.page === "minutes") go("split");
+        }
+      }
+    } else if (key === "chooseCool") {
+      const g = mysteryGames.find((k) => k === value);
+      if (g) {
+        s.cool = g;
+        go("minutes");
+      }
     } else if (key === "parameter") s.param = value;
     else if (key === "value" && developer)
       note = /^\d+$/.test(text) ? await run("参数", { 项目: s.param, 数值: text }) : "请填写整数。";
@@ -131,98 +184,25 @@ export function management(
     else if (key === "addNick" || key === "delNick")
       note = await run("昵称库", { 操作: key === "addNick" ? "批量添加" : "批量删除", 昵称: text });
     else if (key === "publish" || key === "update" || key === "delete") {
-      if (!manager || !s.admin) return "仅管理组及开发者可以操作。";
+      if (!manager || !s.admin || s.page !== "panel") return "仅管理组及开发者可以操作。";
       note = await run(key === "delete" ? "删除面板" : "发布面板");
-    } else if (key === "exclude" || key === "remove")
-      note = await run("区域规则", { 操作: key === "exclude" ? "排除" : "移除" });
-    else if (key === "save" && s.admin) {
-      const results = [];
-      for (const dest of s.targets) {
-        const scope = s.scope === "here" ? "本级" : "下属";
-        results.push(
-          (s.targets.length > 1 ? "<#" + dest + "> " : "") +
-            (await run("区域设置", { ...s.draft, 范围: scope }, dest).catch(
-              () => "未能确认保存，请刷新核对。",
-            )),
-        );
-      }
-      note = results.join("\n");
-      s.draft = {};
-    } else if (key === "toggle_table" || key === "toggle_mystery") {
-      const group = key === "toggle_table" ? "table" : "mystery";
-      const mode = action?.menu.actions.get(key)?.values?.[0];
-      if (mode) note = await run(mode, { 类别: group === "table" ? "网页桌游" : "神秘小游戏" });
-    } else if (
-      key === "picked" ||
-      key === "all" ||
-      key === "none" ||
-      (key === "restore" && s.page === "games")
-    ) {
-      note = await run("批量单款", {
-        类别: s.group === "table" ? "桌游" : "小游戏",
-        操作: key === "restore" ? "继承" : "选择",
-        选中: (key === "all" ? (s.actions.get("picked")?.values ?? []) : values).join(","),
-      });
-    } else if (
-      key === "minutes" ||
-      key === "custom" ||
-      (key === "restore" && ["cool", "minutes"].includes(s.page))
-    ) {
-      const n = key === "custom" ? text : value;
-      const which = s.page === "cool" ? "mystery" : s.cool;
-      if (key !== "restore" && (!/^\d+$/.test(n) || Number(n) > 1440))
-        note = "请输入 0～1440 间的整数分钟。";
-      else {
-        note = await run("冷却设置", {
-          游戏: names[which],
-          ...(key === "restore" ? {} : { 分钟: n }),
-          ...(which === "mystery" ? { 清除: "全部" } : {}),
-        });
-        go("cool");
-      }
-    } else if (key === "restore" && !s.admin) {
-      note = await run("继承", { 类别: "两类全部" });
     }
-    if (
-      !s.admin &&
-      (s.targets.length !== 1 ||
-        s.targets[0] !== channel ||
-        !["owner", "games", "cool", "minutes"].includes(s.page))
-    )
-      return "无权管理其他区域。";
-    // 读取频道名称和分页不占用对局写入队列。
     return async () => {
       const rules = await areas.read();
-      const targets: Location[] = [];
-      for (const dest of s.targets) {
-        const a = await fetchArea(dest, actor).catch(() => null);
-        if (!a) return "未能读取所选区域，请核对本服区域或访问权限后重新打开。";
-        targets.push(a);
+      if (!s.guildName) {
+        const info = await rest("GET", `/guilds/${guild}`).catch(() => null);
+        s.guildName =
+          record(info) && info.id === guild && typeof info.name === "string" ? info.name : guild;
       }
-      if (s.page === "area" && !s.scope) {
-        const propagate = s.targets.some(
-          (t) =>
-            rules.textIds?.includes(t) ||
-            rules.forumIds?.includes(t) ||
-            Object.keys(store.access.areas[t]?.manager ?? {}).length,
-        );
-        s.scope = propagate ? "children" : "here";
-      }
-      const dir =
-        s.page === "directory"
-          ? await directory(regions(rules, store.access), key === "refresh")
-          : s.page === "home"
-            ? await directory(
-                regions(rules, store.access).filter(
-                  (id) => store.access.areas[id]?.owner?.mystery !== undefined,
-                ),
-                key === "refresh",
-              )
-            : [];
-      const binding = s.page === "panels" && s.admin ? await table.binding?.(current) : undefined;
+      const panels = s.page === "panels" ? await table.list?.() : undefined;
+      const binding = s.page === "panel" ? await table.binding?.(s.target) : undefined;
       s.actions.clear();
-      const body = renderDesk(s, id, store, rules, targets, enabled, developer, note, dir, binding);
-      sessions.save(id, s);
+      const body = renderDesk(s, id, store, rules, target, enabled, developer, note, {
+        guildName: s.guildName,
+        panels,
+        binding,
+      });
+      if (s.actions.size) sessions.save(id, s);
       return body;
     };
   }

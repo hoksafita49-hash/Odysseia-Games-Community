@@ -1,13 +1,14 @@
 import { type AccessInput, accessArea } from "../access.js";
-import { directRule } from "../area-directory.js";
+
 import type { areaStore } from "../area-store.js";
 import { isId } from "../config.js";
 import { type Rest, record } from "../discord-rest.js";
 import {
-  cooldownMinutes,
+  banSource,
   type GameKey,
   gameOpen,
   mysteryGames,
+  setBan,
   setCooldown,
   setGameOpen,
   tableGames,
@@ -18,7 +19,7 @@ import { parseParameters, showParameters } from "./parameters.js";
 import { emptyRecords } from "./records.js";
 import { serverFacts } from "./records-cards.js";
 import type { Store } from "./store.js";
-import { setTables, type tableControls } from "./table.js";
+import type { tableControls } from "./table.js";
 
 export function byName(text?: string) {
   return (Object.keys(names) as (GameKey | "mystery")[]).find(
@@ -45,7 +46,9 @@ export function settings(
     name: string,
     v: Record<string, string>,
   ) {
-    const { actorId: user, guildId: guild } = entry;
+    const { actorId: user } = entry;
+    const guild = state.guild;
+    if (entry.guildId !== guild) return "仅可管理本服。";
     if ((name === "发布面板" || name === "删除面板") && (!admin || !manager))
       return "仅管理组及开发者可以管理常驻面板。";
     if (admin && !manager) return "仅管理组及开发者可以操作。";
@@ -111,23 +114,10 @@ export function settings(
       return result;
     }
     if (name === "运行统计") {
+      if (!admin) return "仅管理组可查看。";
       const page = serverFacts(state.book, "all");
       return `当前小游戏招募及对局 ${Object.keys(state.rooms).length} 场\n${page.description}\n${page.fields.map((f) => f.name + " · " + f.value).join("\n")}`;
     }
-    if (name === "开放状态")
-      return [
-        `本区小游戏大类${gameOpen(access, area, "mystery") ? "已开" : "已关"}`,
-        ...mysteryGames.map(
-          (g) =>
-            `${names[g]}　${gameOpen(access, area, g) ? "开" : "关"}　冷却 ${cooldownMinutes(access, area, g)} 分钟`,
-        ),
-        `已开放桌游：${
-          tableGames
-            .filter((g) => g !== "fh8" && enabled.includes(g) && gameOpen(access, area, g))
-            .map((g) => names[g])
-            .join("、") || "无"
-        }`,
-      ].join("\n");
     if (name === "昵称库") {
       if (!admin) return "仅管理组可维护昵称库。";
       const page = Number(v.页码 ?? 1);
@@ -161,15 +151,31 @@ export function settings(
       state.mutes = {};
       return audit("已重置三款多人战绩，既有惩罚照常到期。");
     }
+    const draft = structuredClone(access);
+    const mark = () => {
+      const old = access.areas;
+      access.areas = draft.areas;
+      try {
+        store.policy();
+      } catch (e) {
+        access.areas = old;
+        throw e;
+      }
+    };
     if (name === "冷却设置") {
+      if (v.分钟 !== undefined && (!/^\d+$/.test(v.分钟) || Number(v.分钟) > 1440))
+        return "请输入 0～1440 间的整数分钟。";
+      if (area.excluded || (!admin && target && banSource(access, area, target)))
+        return "请先解除该游戏的禁止。";
       if (v.清除 === "全部" && target === "mystery" && !area.excluded) {
-        for (const g of mysteryGames) setCooldown(access, area, rank, g, null);
+        for (const g of mysteryGames)
+          if (admin || !banSource(access, area, g)) setCooldown(draft, area, rank, g, null);
       }
       const game = mysteryGames.find((k) => k === target);
       if (!game && target !== "mystery") return "请输入「全部小游戏」或一款小游戏名称。";
       if (
         !setCooldown(
-          access,
+          draft,
           area,
           rank,
           game ?? "mystery",
@@ -177,120 +183,86 @@ export function settings(
         )
       )
         return "无法设置，请检查区域限制及分钟数。";
-      store.policy();
-      return audit("冷却已保存。已开始的冷却保持原到期时间。");
+      mark();
+      const time =
+        v.分钟 === undefined
+          ? "使用默认时间"
+          : Number(v.分钟) === 0
+            ? "不限制"
+            : Number(v.分钟) + " 分钟";
+      return audit(
+        "✅ 已将" + (target === "mystery" ? "小游戏" : v.游戏) + "冷却调整为" + time + "。",
+      );
     }
     if (name === "发布面板" || name === "删除面板") {
       if (all) return "请指定单个区域。";
       if (name === "发布面板" && !gameOpen(access, area, "table")) return "请先开启网页桌游。";
       return audit(await table(user, id, area, name, entry));
     }
-    const reply: string[] = [];
+    const tables = tableGames.filter((g) => g !== "fh8" && enabled.includes(g));
+    const games: GameKey[] = [...tables, ...mysteryGames];
+    const items = games.filter(
+      (g) =>
+        name !== "普通设置" ||
+        v.类别 === "全部" ||
+        (mysteryGames.some((k) => k === g) ? v.类别 === "小游戏" : v.类别 === "桌游"),
+    );
+    const selected = new Set(v.选中?.split(",").filter(Boolean));
     if (
-      name === "区域规则" &&
-      admin &&
-      manager &&
-      !all &&
-      (v.操作 === "排除" || v.操作 === "移除")
-    ) {
-      await areas.manage(entry, v.操作 === "排除" ? "exclude" : "remove", channel, current, parent);
-      reply.push(
-        v.操作 === "排除"
-          ? "本区及下属区域已排除。"
-          : "已移除本级区域授权或排除，按现有开关与上级限制生效。",
-      );
-    } else if (name === "区域设置" && admin && manager) {
-      if (area.excluded) return "请先解除当前或上级的区域排除。";
-      // 父频道没有帖主。复用只对本级生效的开关保存仅当前频道设置，子级只继承 manager。
-      const here = !isThread && !all && v.范围 === "本级";
-      access.areas[channel] ??= {};
-      const local = access.areas[channel];
-      for (const group of ["table", "mystery"] as const) {
-        const change = v[group];
-        if (!change || !["默认", "开放", "禁止"].includes(change)) continue;
-        const flag = change === "默认" ? null : change === "开放";
-        if (group === "table") {
-          if (!all) {
-            if (flag === true)
-              await areas.manage(
-                entry,
-                !here && record(current) && current.type === 15 ? "forum" : "allow",
-                channel,
-                current,
-                parent,
-                here,
-              );
-            else if (flag === null && ["allow", "forum"].includes(directRule(rules, channel)))
-              await areas.manage(entry, "remove", channel, current, parent);
-            // 禁止只收窄权限，不删除帖子原有的自助设置。
-            else if (
-              flag === false &&
-              here &&
-              (rules.forumIds?.includes(channel) || rules.textIds?.includes(channel))
-            )
-              await areas.manage(entry, "remove", channel, current, parent);
-          }
-        }
-        if (!isThread && local.owner) delete local.owner[group];
-        setGameOpen(access, area, "manager", group, here ? null : flag);
-        if (here && flag !== null) {
-          local.owner ??= {};
-          local.owner[group] = flag;
-        }
+      !items.length ||
+      v.选中 === undefined ||
+      [...selected].some((g) => !items.some((k) => k === g))
+    )
+      return "请重新选择游戏。";
+    const label = (keys: GameKey[]) => keys.map((g) => names[g]).join("、");
+    if (name === "禁止" || name === "解除禁止") {
+      if (!admin || !manager || !selected.size) return "请选择要调整的游戏。";
+      const legacy = rules.excludedIds.includes(channel);
+      if (legacy) {
+        setBan(draft, area, "table", true);
+        setBan(draft, area, "mystery", true);
       }
-      reply.push("区域设置已保存。");
-    } else if (name === "批量单款") {
-      const group = v.类别 === "桌游" ? "table" : "mystery";
-      const items =
-        group === "table"
-          ? tableGames.filter((g) => g !== "fh8" && enabled.includes(g))
-          : mysteryGames;
-      const chosen = v.选中?.split(",") ?? [];
-      let count = 0;
-      for (const g of items) {
-        const next = v.操作 === "继承" ? null : chosen.includes(g);
-        if (
-          rank === "owner" &&
-          next !== null &&
-          ((!gameOpen(access, { ...area, tableAllowed: true }, group) &&
-            [channel, parentId, guild].some(
-              (k) => k && access.areas[k]?.manager?.[group] === false,
-            )) ||
-            [channel, parentId, guild].some((k) => k && access.areas[k]?.manager?.[g] === false))
-        )
-          continue;
-        if (setGameOpen(access, area, rank, g, next)) count++;
-      }
-      reply.push(`已保存 ${count} 款游戏设置，管理限制仍优先。`);
-    } else if (name === "单款设置") {
-      if (!target || target === "mystery" || !["开启", "关闭", "继承"].includes(v.操作 ?? ""))
-        return "请填写完整游戏名和开启、关闭或继承。";
-      if (!setGameOpen(access, area, rank, target, v.操作 === "继承" ? null : v.操作 === "开启"))
-        return "本区受管理设置限制，未更改。";
-      reply.push(
-        `${names[target]}已保存。实际状态：${gameOpen(access, area, target) ? "开启" : "关闭，请核对大类和区域设置。"}`,
+      const keys = items.filter((k) => selected.has(k));
+      for (const k of keys) if (!setBan(draft, area, k, name === "禁止")) return "请核对区域。";
+      mark();
+      if (legacy && name === "解除禁止")
+        await areas.manage(entry, "remove", channel, current, parent);
+      const where = all ? "全服" : isThread ? "本区域" : "本区及下属帖子和子区";
+      return audit(
+        name === "禁止"
+          ? "🔒 已禁止" + where + "使用" + label(keys) + "。"
+          : "✅ 已解除" + where + "对" + label(keys) + "的限制。",
       );
-    } else {
-      if (
-        !["网页桌游", "神秘小游戏", "两类全部"].includes(v.类别 ?? "") ||
-        !["开启", "关闭", "继承"].includes(name)
-      )
-        return "请选择网页桌游、神秘小游戏或两类全部。";
-      const web = v.类别 !== "神秘小游戏";
-      const mini = v.类别 !== "网页桌游";
-      const flag = name === "继承" ? null : name === "开启";
-      if (web)
-        reply.push(
-          (await setTables(areas, store, entry, rank, area, flag, current, parent, stop)).text,
-        );
-      if (mini)
-        reply.push(
-          setGameOpen(access, area, rank, "mystery", flag)
-            ? "小游戏设置已保存。"
-            : "小游戏受管理设置限制，未更改。",
-        );
     }
-    store.policy();
-    return audit(reply.filter(Boolean).join("\n"));
+    if (name !== "普通设置" || all || (admin && isThread) || (!admin && !isThread))
+      return "请使用对应区域的设置指令。";
+    // 仅修改该面板实际展示过的选项。期间解除的禁令不能导致隐藏的普通勾选丢失。
+    const offered = new Set(v.可选?.split(",") ?? items);
+    const editable = items.filter((k) => offered.has(k) && !banSource(access, area, k));
+    if (!editable.length || [...selected].some((g) => !editable.some((k) => k === g)))
+      return "🔒 管理组已禁止所选游戏，请重新选择。";
+    for (const key of editable)
+      if (!setGameOpen(draft, area, rank, key, selected.has(key))) return "无法修改本区域。";
+    // 先写精确的游戏范围，再开放新区域。未完成区域授权时网页仍不放行。
+    const opened = editable.filter((g) => selected.has(g));
+    const web = opened.some((g) => tables.some((k) => k === g));
+    const before = access.areas;
+    mark();
+    if (web && !area.tableAllowed) {
+      try {
+        if (admin) await areas.manage(entry, "allow", channel, current, parent, true);
+        else if (!(await areas.post(entry, "open", current, parent, stop)).allowed) throw Error();
+      } catch {
+        access.areas = before;
+        store.policy();
+        return "未能开启桌游，请核对区域和玩家资格。";
+      }
+    }
+    const group = v.类别 === "全部" ? "游戏" : v.类别;
+    return audit(
+      opened.length
+        ? "✅ 已开放" + label(opened) + "。"
+        : "✅ 已关闭" + (isThread ? "本帖" : "本区域") + "全部" + group + "。",
+    );
   };
 }

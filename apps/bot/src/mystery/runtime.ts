@@ -5,6 +5,7 @@ import { type Rest, record } from "../discord-rest.js";
 import { currentRoles, interactionArea, memberProof } from "../proof.js";
 import {
   type AccessArea,
+  banSource,
   chargeCooldown,
   cooldownUntil,
   gameOpen,
@@ -112,8 +113,7 @@ function createMystery(
         op: "areas" as const,
         roleIds: roles,
       };
-      if (!cmd || cmd.name === "首页") return desk.respond(ctx, entry, manager, developer);
-      return configure(entry, id, data.name === "游戏管理", manager, developer, cmd.name, v);
+      return desk.respond(ctx, entry, manager, developer);
     }
     if (!player(roles)) return "需要本服玩家身份组。";
     const area = accessArea(await areas.read(), channel, proof.proof.ancestorIds[0]);
@@ -233,8 +233,18 @@ function createMystery(
     }
     const selected = byName(cmd.name);
     const which = mysteryGames.find((g) => g === selected);
-    if (!which || !gameOpen(access, area, which))
-      return "本区尚未开放该游戏，请联系本帖创建者或管理组。";
+    if (!which) return "请检查游戏名称。";
+    if (!gameOpen(access, area, which)) {
+      const blocked = banSource(access, area, which);
+      if (blocked) {
+        const source =
+          blocked === guild ? "全服" : blocked === area.parentId ? "所属频道或论坛" : "本区域";
+        return "🔒 " + source + "已禁止使用" + cmd.name + "。";
+      }
+      return area.parentId
+        ? "本区尚未开放该游戏，请联系帖主或子区创建者。"
+        : "本区尚未开放该游戏，请联系管理组。";
+    }
     const until = cooldownUntil(access, user, which, now);
     if (until)
       return (

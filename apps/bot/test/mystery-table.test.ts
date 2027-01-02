@@ -8,10 +8,11 @@ import { createFriendCards, type FriendResult, friendGames } from "../src/cards.
 import { MessageNotFound, type Rest } from "../src/discord-rest.js";
 import { payload } from "../src/live-interactions.js";
 import type { BotPorts, Message } from "../src/live-types.js";
-import { gameOpen, setGameOpen } from "../src/mystery/access.js";
+import { gameOpen } from "../src/mystery/access.js";
 import { tablePolicy } from "../src/mystery/access-file.js";
+import { settings } from "../src/mystery/settings.js";
 import { openStore } from "../src/mystery/store.js";
-import { setTables, tableControls } from "../src/mystery/table.js";
+import { tableControls } from "../src/mystery/table.js";
 import { panelBinding } from "../src/panel-binding.js";
 
 vi.mock("../src/config/authorization.js", () => ({
@@ -51,56 +52,47 @@ it.each([0, 15])("帖主自主开桌，管理组关闭上级%d后阻止再开，
   const here = async () => accessArea(await areas.read(), "30", "31");
   const parent = { ...forum, type };
   const stop = new AbortController().signal;
-  const owner = async (enable: boolean) =>
-    setTables(areas, store, member("51", "60"), "owner", await here(), enable, post, parent, stop);
-  const manage = async (channel: string, enable: boolean | null) =>
-    setTables(
-      areas,
-      store,
-      member("52", "61"),
-      "manager",
-      accessArea(await areas.read(), channel),
-      enable,
-      parent,
-      undefined,
-      stop,
-    );
-  expect((await owner(true)).ok).toBe(true);
+  const rest: Rest = async (method, path) => {
+    if (method === "GET" && path === "/channels/30") return post;
+    if (method === "GET" && path === "/channels/31") return parent;
+    throw Error("非预期请求");
+  };
+  const run = settings(store, areas, rest, stop, async () => "未触发", ["x1", "d1"]);
+  const owner = (selected: string, actor = "51") =>
+    run(member(actor, "60"), "70", false, false, false, "普通设置", {
+      区域: "30",
+      类别: "桌游",
+      选中: selected,
+    });
+  const manage = (channel: string, ban: boolean) =>
+    run(member("52", "61"), "71", true, true, false, ban ? "禁止" : "解除禁止", {
+      区域: channel === "20" ? "全服" : channel,
+      选中: "x1,d1",
+    });
+  expect(await owner("x1,d1")).toContain("已开放");
   expect(allowed("30", "31", "x1")).toBe(true);
+  expect(allowed("30", "31", "d1")).toBe(true);
   expect(allowed("32", "31", "x1")).toBe(false);
-  await expect(
-    setTables(areas, store, member("53", "60"), "owner", await here(), false, post, parent, stop),
-  ).rejects.toThrow();
+  expect(await owner("", "53")).toContain("创建者");
   expect(
-    (
-      await setTables(
-        areas,
-        store,
-        member("53", "60"),
-        "manager",
-        await here(),
-        false,
-        post,
-        parent,
-        stop,
-      )
-    ).ok,
-  ).toBe(false);
+    await run(member("53", "60"), "72", true, false, false, "禁止", { 区域: "31", 选中: "x1" }),
+  ).toContain("仅管理组");
+  expect(allowed("30", "31", "x1")).toBe(true);
+  expect(await owner("x1")).toContain("已开放中国象棋");
+  expect(allowed("30", "31", "d1")).toBe(false);
   const old = await areas.read();
-  setGameOpen(store.access, await here(), "owner", "d1", false);
   for (const scope of ["31", "20"]) {
-    expect((await manage(scope, false)).ok).toBe(true);
-    store.policy();
+    expect(await manage(scope, true)).toContain("已禁止");
     expect(allowed("30", "31", "x1")).toBe(false);
-    expect((await owner(true)).ok).toBe(false);
+    expect(await owner("x1,d1")).toContain("已禁止");
     expect(await areas.read()).toEqual(old);
-    expect((await manage(scope, null)).ok).toBe(true);
-    store.policy();
+    expect(await manage(scope, false)).toContain("已解除");
     expect(allowed("30", "31", "x1")).toBe(true);
     expect(allowed("30", "31", "d1")).toBe(false);
   }
   expect(gameOpen(openStore(dir, "10", "20").access, await here(), "mystery")).toBe(false);
-  expect((await owner(false)).ok).toBe(true);
+  expect(await owner("")).toContain("已关闭");
+  expect(await areas.read()).toEqual(old);
   expect(allowed("30", "31")).toBe(false);
 });
 it("只删除本帖绑定的常驻面板，普通消息、其他应用、原消息不明均原样保留", async () => {
