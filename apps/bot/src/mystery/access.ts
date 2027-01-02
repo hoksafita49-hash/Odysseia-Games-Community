@@ -99,21 +99,36 @@ function keys(target: AccessTarget): readonly GameKey[] {
   return target === "fh5" || target === "fh8" ? ["fh5", "fh8"] : [target];
 }
 
+const originalTables = tableGames.filter((k) => k !== "fh5" && k !== "fh8");
 // 旧管理多选保存完整的一组布尔值。把它当成本区普通选择，不能把未选项当作下级禁令。
-// 旧整类禁止和稀疏单项禁止继续保留。新写入只在 manager 中存 false，满组压缩为组键，
+// 旧整类禁止和稀疏单项禁止继续保留。新禁令用 manager 中的 false，满组压缩为组键，
 // owner 存普通选择。沿用原备份格式，读取旧数据时不写盘。
 function localSwitches(setting: Setting | undefined, target: AccessTarget) {
   const group = category(target);
   const entries = groupKeys(target);
   const { manager = {}, owner = {} } = setting ?? {};
-  const batch = entries.every((k) => manager[k] !== undefined);
+  const legacySix =
+    group === "table" &&
+    manager.fh5 === undefined &&
+    manager.fh8 === undefined &&
+    originalTables.every((k) => manager[k] !== undefined);
+  const batch = legacySix || entries.every((k) => manager[k] !== undefined);
+  // 历史三国选择必定成对保存。单独的 fh5=true 只标识“前六款全部禁止”，不代表开放三国。
+  const sixBans =
+    group === "table" &&
+    manager.fh5 === true &&
+    manager.fh8 === undefined &&
+    originalTables.every((k) => manager[k] === false);
   const blocked = new Set<GameKey>();
   const ordinary: Switches = {};
   const enabled = manager[group] === true ? true : owner[group];
   if (enabled !== undefined) ordinary[group] = enabled;
   for (const k of entries) {
     if (manager[group] === false || (!batch && manager[k] === false)) blocked.add(k);
-    const choice = batch || manager[k] === true ? manager[k] : owner[k];
+    const choice =
+      (batch && manager[k] !== undefined) || (manager[k] === true && !sixBans)
+        ? manager[k]
+        : owner[k];
     if (choice !== undefined) ordinary[k] = choice;
   }
   return { blocked, ordinary };
@@ -137,7 +152,15 @@ function saveGroup(
     if (ordinary[key] !== undefined) owner[key] = ordinary[key];
   }
   if (blocked.size === entries.length) manager[group] = false;
-  else for (const k of blocked) manager[k] = false;
+  else {
+    for (const k of blocked) manager[k] = false;
+    if (
+      group === "table" &&
+      blocked.size === originalTables.length &&
+      originalTables.every((k) => blocked.has(k))
+    )
+      manager.fh5 = true;
+  }
   if (!Object.keys(manager).length) delete setting.manager;
   if (!Object.keys(owner).length) delete setting.owner;
 }

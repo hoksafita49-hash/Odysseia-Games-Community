@@ -219,7 +219,7 @@ export function areaStore(directory: string, applicationId: string, guildId: str
       entry.guildId !== guildId ||
       (area.kind !== "post" && area.kind !== "thread") ||
       area.parentId !== entry.parentId ||
-      !postMember(entry, false) ||
+      !postMember(entry, action !== "status") ||
       !target ||
       typeof target !== "object" ||
       !("type" in target) ||

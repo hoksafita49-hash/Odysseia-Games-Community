@@ -337,3 +337,36 @@ it("从未开桌的帖子首次仅勾选一款，其他被隐藏的桌游解禁�
   setBan(state, parent, "d1", false);
   expect(tableGames.filter((k) => gameOpen(state, authorized, k))).toEqual(["d1"]);
 });
+
+it("旧六款完整多选只影响论坛，未选项不成为帖子禁令", () => {
+  const state = emptyAccess();
+  const post = { ...here, tableAllowed: true };
+  for (const chosen of [true, false]) {
+    state.areas["20"] = {
+      manager: { x1: chosen, d1: chosen, m1: false, m2: false, fuse: false, fog: false },
+    };
+    expect(gameOpen(state, parent, "x1")).toBe(chosen);
+    expect(gameOpen(state, parent, "m1")).toBe(false);
+    expect(banSource(state, post, "m1")).toBeUndefined();
+    expect(gameOpen(state, post, "m1")).toBe(true);
+    setBan(state, parent, "m1", true);
+    expect(gameOpen(state, post, "m1")).toBe(false);
+    setBan(state, parent, "m1", false);
+    expect(gameOpen(state, post, "m1")).toBe(true);
+    expect(gameOpen(state, parent, "m1")).toBe(false);
+  }
+});
+it("新配置仅强禁前六款时，重读及逐项解禁均不误判为旧多选，保留三国原选择", () => {
+  const state = emptyAccess();
+  const post = { ...here, tableAllowed: true };
+  setGameOpen(state, parent, "manager", "fh5", false);
+  setBan(state, parent, "table", true);
+  setBan(state, parent, "fh5", false);
+  const saved = JSON.parse(JSON.stringify(state));
+  expect(isGameAccess(saved)).toBe(true);
+  expect(tableGames.filter((k) => gameOpen(saved, post, k))).toEqual(["fh5", "fh8"]);
+  expect(gameOpen(saved, parent, "fh5")).toBe(false);
+  setBan(saved, parent, "x1", false);
+  expect(tableGames.filter((k) => gameOpen(saved, post, k))).toEqual(["x1", "fh5", "fh8"]);
+  expect(gameOpen(saved, parent, "fh8")).toBe(false);
+});

@@ -232,7 +232,7 @@ it("五父指令原位升级后保留旧桌游面板与授权，小游戏仍关�
   ).toBeUndefined();
   expect(f.rest.mock.calls).toHaveLength(oldCalls);
   expect(await f.slash("51", "神秘小游戏", "死斗")).toMatchObject({
-    content: expect.stringContaining("未开放"),
+    content: "本帖尚未开放该游戏，请联系楼主。",
   });
   await f.slash("51", "桌游", "面板");
   await f.send("52", {
@@ -575,4 +575,49 @@ it("指定非本服频道时拒绝读取或改动目标", async () => {
   const f = await settingsFixture("53", "设置", false, undefined, "999");
   expect(f.show()).toContain("找不到区域");
   expect(f.read().areas["999"]).toBeUndefined();
+});
+
+it("帖主失去玩家资格后不能从新旧面板开启桌游，已有位置授权也须复核", async () => {
+  const f = await settingsFixture();
+  const member = { user: { id: "51" }, roles: [], permissions: "1024" };
+  const choose = async (menu: typeof f) =>
+    menu.send("51", {
+      type: 3,
+      message: menu.message,
+      member,
+      data: { component_type: 3, custom_id: menu.action("table").custom_id, values: ["x1"] },
+    });
+  const before = f.read();
+  expect(JSON.stringify(await choose(f))).toContain("玩家资格");
+  expect(f.read()).toEqual(before);
+  const owner = await settingsFixture("51", "", false, f);
+  await owner.use("table", ["x1"]);
+  await owner.use("table", []);
+  const prior = owner.read();
+  const again = await settingsFixture("51", "", false, owner);
+  expect(JSON.stringify(await choose(again))).toContain("玩家资格");
+  expect(owner.read()).toEqual(prior);
+  const read = await f.send("52", {
+    type: 2,
+    member: { ...member, user: { id: "52" } },
+    data: { type: 1, name: "游戏设置", guild_id: "20", id: f.ids.get("游戏设置") },
+  });
+  expect(JSON.stringify(read)).toContain("仅查看");
+});
+
+it("普通频道提示联系管理组，普通子区提示联系楼主", async () => {
+  const f = await fixture(true);
+  const data = {
+    guild_id: "20",
+    id: f.ids.get("神秘小游戏"),
+    name: "神秘小游戏",
+    type: 1,
+    options: [{ name: "死斗", type: 1 }],
+  };
+  expect(
+    await f.send("52", { type: 2, channel_id: "31", channel: { ...forum, type: 0 }, data }),
+  ).toMatchObject({ content: "本频道尚未开放该游戏，请联系管理组。" });
+  expect(await f.send("52", { type: 2, data })).toMatchObject({
+    content: "本子区尚未开放该游戏，请联系楼主。",
+  });
 });

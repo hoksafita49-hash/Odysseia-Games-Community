@@ -1,4 +1,4 @@
-import { type AccessInput, accessArea } from "../access.js";
+import { type AccessInput, accessArea, postMember } from "../access.js";
 
 import type { areaStore } from "../area-store.js";
 import { isId } from "../config.js";
@@ -246,6 +246,7 @@ export function settings(
     // 先写精确的游戏范围，再开放新区域。未完成区域授权时网页仍不放行。
     const opened = editable.filter((g) => selected.has(g));
     const web = opened.some((g) => tables.some((k) => k === g));
+    if (web && !admin && !postMember(entry, true)) return "请先取得本服玩家资格，再自助开启桌游。";
     const before = access.areas;
     mark();
     if (web && !area.tableAllowed) {

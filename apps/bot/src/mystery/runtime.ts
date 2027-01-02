@@ -241,9 +241,14 @@ function createMystery(
           blocked === guild ? "全服" : blocked === area.parentId ? "所属频道或论坛" : "本区域";
         return "🔒 " + source + "已禁止使用" + cmd.name + "。";
       }
-      return area.parentId
-        ? "本区尚未开放该游戏，请联系帖主或子区创建者。"
-        : "本区尚未开放该游戏，请联系管理组。";
+      if (!area.parentId) return "本频道尚未开放该游戏，请联系管理组。";
+      const parent = await rest("GET", "/channels/" + area.parentId).catch(() => null);
+      const type =
+        record(parent) && parent.guild_id === guild && parent.id === area.parentId
+          ? parent.type
+          : undefined;
+      const place = type === 15 ? "本帖" : type === 0 ? "本子区" : "本区";
+      return place + "尚未开放该游戏，请联系楼主。";
     }
     const until = cooldownUntil(access, user, which, now);
     if (until)
