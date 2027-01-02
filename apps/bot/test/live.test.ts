@@ -2,16 +2,25 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { areaAllowed } from "../src/access.js";
-import { areaStatus, describeArea } from "../src/area-directory.js";
 import { areaInteractions } from "../src/area-interactions.js";
+import { areaStore } from "../src/area-store.js";
 import { createFriendCards } from "../src/cards.js";
 import { discordRest, record } from "../src/discord-rest.js";
 import { type BotPorts, createGuildBot, type GameRequest } from "../src/index.js";
 import type { Message } from "../src/live.js";
-import { liveInteractions } from "../src/live-interactions.js";
+import { liveInteractions, payload } from "../src/live-interactions.js";
+import { tableControls } from "../src/mystery/table.js";
+import { panelBinding } from "../src/panel-binding.js";
 import { refreshPublished } from "../src/refresh.js";
 
+vi.mock("../src/config/authorization.js", () => ({
+  authorization: {
+    guildId: "20",
+    developerId: "51",
+    managerRoleIds: ["61"],
+    playerRoleIds: ["60"],
+  },
+}));
 let directory: string;
 beforeEach(async () => {
   vi.stubGlobal(
@@ -95,7 +104,11 @@ function click(id: string, data: object, components: object[], privateMessage = 
     },
   };
 }
-type Result = { link?: string };
+function overview(id: string) {
+  const control = { component_type: 2, custom_id: "og:area:2:overview" };
+  return click(id, control, row({ type: 2, custom_id: control.custom_id }));
+}
+type Result = { link?: string; status?: string; games?: string[] };
 function fixture() {
   const requests: GameRequest[] = [];
   const ports: BotPorts<Result> = {
@@ -110,6 +123,7 @@ function fixture() {
     game: {
       async request(input) {
         requests.push(input);
+        if (input.op === "publish") return { status: "ok", games: ["x1"] };
         return input.op === "create" || input.op === "mine" ? { link: destination } : {};
       },
     },
@@ -190,6 +204,34 @@ function fixture() {
     }
     throw Error("未预期的路径");
   };
+  // 通过全服管理实际使用的面板服务测试传输和绑定，移除的管理子指令不再参与发布。
+  function publish(id: string, transport: typeof fetch = send, channel = room) {
+    const stop = new AbortController().signal;
+    const panels = panelBinding(
+      ports.panelDirectory,
+      app,
+      guild,
+      discordRest("synthetic", transport, stop),
+      ports.banner,
+    );
+    ports.recruitAllowed ??= () => true;
+    const run = tableControls(ports, panels, payload, stop);
+    const loc = { actorId: player, channelId: room, guildId: guild };
+    return run(
+      player,
+      id,
+      { channelId: channel, parentId: "31", tableAllowed: true, excluded: false },
+      "发布面板",
+      {
+        ...loc,
+        roleIds: ["60"],
+        op: "areas",
+        channelType: 11,
+        parentId: "31",
+        proof: { ...loc, ancestorIds: ["31"], canView: true },
+      },
+    );
+  }
   const router = (transport: typeof fetch = send) => {
     const stop = new AbortController();
     return liveInteractions(
@@ -209,6 +251,7 @@ function fixture() {
     requests,
     send,
     router,
+    publish,
     reads,
     lookups: () =>
       calls.filter((c) => c.method === "GET" && c.path.startsWith("/channels/")).map((c) => c.path),
@@ -223,7 +266,7 @@ function fixture() {
   };
 }
 
-it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告及其他作用域不动", async () => {
+it("注册仅逐名补本服五条，复跑不写，冲突整批停止，公告及其他作用域不动", async () => {
   const f = fixture();
   vi.stubGlobal("fetch", f.send);
   const bot = createGuildBot(f.ports, "synthetic");
@@ -240,6 +283,7 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
     "游戏管理",
     "神秘小游戏",
     "游戏设置",
+    "全服游戏管理",
   ]);
   expect(JSON.stringify(f.commands.slice(0, 3))).not.toMatch(/签到|排行榜|金币|个人中心/);
   await bot.register();
@@ -254,15 +298,17 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
     "POST",
     "POST",
     "POST",
+    "POST",
     "GET",
     "GET",
     "PATCH",
+    "GET",
   ]);
-  expect(f.calls.at(-1)?.path).toBe("/applications/10/guilds/20/commands/80");
+  expect(f.calls.at(-2)?.path).toBe("/applications/10/guilds/20/commands/80");
   playerCmd.description = "旧版";
   admin.options = [{ name: "公告", type: 1 }];
   await expect(bot.register()).rejects.toThrow("冲突");
-  expect(f.calls.slice(9).map((c) => c.method)).toEqual(["GET"]);
+  expect(f.calls.slice(11).map((c) => c.method)).toEqual(["GET"]);
   expect(original).toEqual({ id: "89", type: 1, name: "公告" });
   expect(
     f.calls.every((c) => c.auth && c.path.startsWith("/applications/10/guilds/20/commands")),
@@ -275,9 +321,9 @@ it("注册仅逐名补本服两条，复跑不写，冲突整批停止，公告�
 
 it("重启后刷新同帖，选象棋、免费私房、定向邀请、我的房间全程只编辑本人回复", async () => {
   const f = fixture();
-  await f.router()(command("100"));
+  expect(await f.publish("100")).toContain("已发布");
   const route = f.router();
-  await route(command("101"));
+  expect(await f.publish("101")).toContain("已刷新");
   const selected = click("102", controls.games, games, false);
   await Promise.all([route(selected), route(selected)]);
   await route(click("103", controls.create, create));
@@ -318,14 +364,14 @@ it("重启后刷新同帖，选象棋、免费私房、定向邀请、我的房�
   });
   expect(JSON.stringify(f.publicCalls())).not.toContain(destination);
   const ack = f.calls.filter((c) => c.path.startsWith("/interactions/"));
-  expect(ack).toHaveLength(7);
+  expect(ack).toHaveLength(5);
   for (const c of ack)
     expect(c).toMatchObject({
       method: "POST",
       auth: false,
       body: { type: 5, data: { flags: 64 } },
     });
-  expect(f.replies()).toHaveLength(7);
+  expect(f.replies()).toHaveLength(5);
   for (const c of f.replies()) {
     expect(c).toMatchObject({
       method: "PATCH",
@@ -334,8 +380,8 @@ it("重启后刷新同帖，选象棋、免费私房、定向邀请、我的房�
     });
     expect(c.path).toMatch(/^\/webhooks\/10\/case-\d+\/messages\/@original$/);
   }
-  expect(JSON.stringify(f.replies()[3]?.body)).toContain(destination);
-  expect(f.replies()[4]?.body).toMatchObject({
+  expect(JSON.stringify(f.replies()[1]?.body)).toContain(destination);
+  expect(f.replies()[2]?.body).toMatchObject({
     embeds: [{ description: expect.stringContaining("已受理") }],
   });
 });
@@ -367,16 +413,20 @@ it("错服、公告、伪造管理、未绑定、转交私密菜单、选项注�
   await route(click("207", controls.create, create));
   expect(f.requests).toEqual([]);
   expect(f.publicCalls()).toEqual([]);
-  expect(f.replies()).toHaveLength(8);
+  expect(f.replies()).toHaveLength(6);
+  expect(f.calls.filter((c) => record(c.body) && c.body.type === 4).map((c) => c.path)).toEqual([
+    "/interactions/200/case-200/callback",
+    "/interactions/205/case-205/callback",
+  ]);
 });
 
 it("回调不可确认不执行业务，重投不补办，回复失败不降级", async () => {
   const f = fixture();
   const route = f.router();
   f.callback(403);
-  await expect(route(command("301"))).rejects.toThrow("拒绝");
+  await expect(route(command("301", "我的房间", false))).rejects.toThrow("拒绝");
   f.callback(204);
-  await route(command("301"));
+  await route(command("301", "我的房间", false));
   expect(f.requests).toEqual([]);
   expect(f.calls).toHaveLength(1);
   f.ports.game.request = async () => {
@@ -393,27 +443,21 @@ it("回调不可确认不执行业务，重投不补办，回复失败不降级"
 it("创建明确拒绝允许重试，回执丢失跨重启暂停，普通 404 不当成原消息已删除", async () => {
   const f = fixture();
   f.channel(403);
-  await f.router()(command("310"));
+  await expect(f.publish("310")).rejects.toThrow();
   f.channel(0);
-  await f.router()(command("311"));
+  await expect(f.publish("311")).rejects.toThrow();
   f.channel(200);
-  await f.router()(command("312"));
+  await expect(f.publish("312")).rejects.toThrow();
   expect(f.publicCalls()).toHaveLength(2);
-  expect(JSON.stringify(f.replies())).not.toContain("原异常");
-  const other = (id: string) => ({
-    ...command(id),
-    channel_id: "32",
-    channel: { ...base.channel, id: "32" },
-  });
   // 独立频道中回执的频道不匹配，同样不绑定。
-  await f.router()(other("313"));
-  await f.router()(other("314"));
+  await expect(f.publish("313", f.send, "32")).rejects.toThrow();
+  await expect(f.publish("314", f.send, "32")).rejects.toThrow();
   expect(f.publicCalls()).toHaveLength(3);
   f.ports.panelDirectory = join(directory, "second");
-  await f.router()(command("315"));
+  await f.publish("315");
   f.channel(404);
-  await f.router()(command("316"));
-  await f.router()(command("317"));
+  await expect(f.publish("316")).rejects.toThrow();
+  await expect(f.publish("317")).rejects.toThrow();
   expect(
     f
       .publicCalls()
@@ -432,10 +476,9 @@ it("手动删除常驻消息后，重新发布只补一张并持久绑定；普�
       return Response.json({ code: 10008 }, { status: 404 });
     return f.send(url, init);
   };
-  await f.router(restore)(command("318"));
+  expect(await f.publish("318", restore)).toContain("重新发布");
   expect(await readFile(file, "utf8")).toBe("90\n");
-  expect(JSON.stringify(f.replies()[0]?.body)).toContain("重新发布");
-  await f.router(restore)(command("319"));
+  await f.publish("319", restore);
   expect(f.publicCalls().map((c) => [c.method, c.path])).toEqual([
     ["POST", "/channels/30/messages"],
     ["PATCH", "/channels/30/messages/90"],
@@ -466,10 +509,10 @@ it("两次发布同时碰到原消息已删除，先到的补发完成后迟到�
     return f.send(url, init);
   };
   // 两个独立处理器共享持久目录，避免被单进程的连点保护提前拦下。
-  const late = f.router(send)(command("320"));
+  const late = expect(f.publish("320", send)).rejects.toThrow();
   await entered;
   try {
-    await f.router(send)(command("321"));
+    await f.publish("321", send);
     expect(edits).toBe(2);
     expect(await readFile(file, "utf8")).toBe("90\n");
   } finally {
@@ -487,22 +530,22 @@ it("补发前撤权不发，明确拒绝后可由本人再试，回执不明时�
   let revoke = true;
   const send: typeof fetch = async (url, init) => {
     if (init?.method === "PATCH" && String(url).endsWith("/channels/30/messages/89")) {
-      if (revoke) f.ports.authorize = () => false;
+      if (revoke) f.ports.recruitAllowed = () => false;
       return Response.json({ code: 10008 }, { status: 404 });
     }
     return f.send(url, init);
   };
-  const original = f.ports.authorize;
-  await f.router(send)(command("322"));
+
+  await expect(f.publish("322", send)).rejects.toThrow();
   expect(f.publicCalls()).toHaveLength(0);
   revoke = false;
-  f.ports.authorize = original;
+  f.ports.recruitAllowed = () => true;
   f.channel(403);
-  await f.router(send)(command("323"));
+  await expect(f.publish("323", send)).rejects.toThrow();
   f.channel(0);
-  await f.router(send)(command("324"));
+  await expect(f.publish("324", send)).rejects.toThrow();
   f.channel(200);
-  await f.router(send)(command("325"));
+  await expect(f.publish("325", send)).rejects.toThrow();
   expect(f.publicCalls().map((c) => c.method)).toEqual(["POST", "POST"]);
   expect(await readFile(file, "utf8")).toBe("89\n");
 });
@@ -514,12 +557,12 @@ it("禁止向公共面板带出私人链接，私密响应禁止跨站、未签�
     allowed_mentions: { parse: ["everyone"] },
   };
   f.ports.render = () => rendered;
-  await f.router()(command("320"));
+  await expect(f.publish("320")).rejects.toThrow();
   await f.router()(command("321", "加入", false));
   f.ports.game.request = async () => ({ link: "https://game.example.com.evil.invalid/play" });
   await f.router()(command("322", "我的房间", false));
   expect(f.publicCalls()).toHaveLength(0);
-  expect(f.replies()).toHaveLength(3);
+  expect(f.replies()).toHaveLength(2);
   expect(JSON.stringify(f.replies())).not.toMatch(/https|everyone/);
 });
 
@@ -601,7 +644,7 @@ it("Gateway 零特权、心跳、按最后序号恢复并接收回放，旧连�
   expect(requests.map((r) => r.interactionId)).toEqual(["500", "502"]);
   expect(
     calls.filter((c) => c.method === "POST" && c.path.startsWith("/applications/")),
-  ).toHaveLength(4);
+  ).toHaveLength(5);
   await bot.stop();
   expect(bot.status()).toEqual({ state: "stopped", failures: 0 });
   expect(vi.getTimerCount()).toBe(0);
@@ -722,7 +765,7 @@ it("仅使用选择器解析出的同服好友身份，受邀者资格被拒绝�
 it("发起邀请即使上游误回原始链接也不交给邀请人，被邀者另点加入只取本人短链", async () => {
   const f = fixture();
   const route = f.router();
-  await f.router()(command("552"));
+  await f.publish("552");
   f.ports.game.request = async (input) => {
     f.requests.push(input);
     return {
@@ -730,7 +773,7 @@ it("发起邀请即使上游误回原始链接也不交给邀请人，被邀者�
     };
   };
   await route(click("550", controls.invite, invite));
-  expect(JSON.stringify(f.replies()[1])).not.toContain("locator");
+  expect(JSON.stringify(f.replies()[0])).not.toContain("locator");
   await route({
     ...click("551", { component_type: 2, custom_id: "join" }, games, false),
     member: { user: { id: "52" }, roles: ["60"], permissions: "1024" },
@@ -773,166 +816,71 @@ function region(id: string, name: string, value: unknown = "30") {
 
 function manageFixture() {
   const f = fixture();
-  const history: string[] = [];
   let developer = player;
-  const rules = {
-    guildId: guild,
-    forumIds: [] as string[],
-    allowedIds: [] as string[],
-    excludedIds: [] as string[],
-  };
   f.reads.set("/guilds/20", { id: guild, name: "试桌会馆" });
-  f.reads.set("/channels/30", { ...base.channel, guild_id: guild, name: "象棋帖" });
-  f.reads.set("/channels/31", { type: 15, id: "31", guild_id: guild, name: "游戏论坛" });
-  f.ports.authorize = (input) => {
-    if (input.op === "admin") return input.actorId === developer;
-    return (
-      areaAllowed(rules, [input.channelId, ...input.proof.ancestorIds]) &&
-      (input.op !== "publish" || input.actorId === developer)
-    );
-  };
+  f.ports.authorize = (input) => input.op === "admin" && input.actorId === developer;
   const summary = vi.fn(async () => ({ status: "ok", waiting: 2, playing: 1 }));
-  f.ports.manageArea = areaInteractions(
-    {
-      read: async () => rules,
-      async manage(input, action, id, target, parent) {
-        const area = describeArea(guild, id, target, parent);
-        history.push(
-          [input.actorId, input.guildId, input.channelId, input.parentId, action, id].join("/"),
-        );
-        if (action !== "read") {
-          rules.allowedIds = rules.allowedIds.filter((v) => v !== id);
-          rules.excludedIds = rules.excludedIds.filter((v) => v !== id);
-          rules.forumIds = rules.forumIds.filter((v) => v !== id);
-          if (action === "forum") rules.forumIds.push(id);
-          if (action === "allow") rules.allowedIds.push(id);
-          if (action === "exclude") rules.excludedIds.push(id);
-        }
-        return areaStatus(rules, area, action, action !== "read");
-      },
-    },
-    summary,
-  );
-  function control(id: string, label: string) {
-    const message = f.replies().at(-1)?.body;
-    if (!record(message) || !Array.isArray(message.components)) throw Error("没有管理面板");
-    const button = message.components[0].components.find(
-      (item: { label: string }) => item.label === label,
-    );
-    if (!button || button.disabled) throw Error("缺少可用按钮");
-    return click(id, { component_type: 2, custom_id: button.custom_id }, message.components);
-  }
+  const areas = areaStore(directory, app, guild);
+  const manage = vi.spyOn(areas, "manage");
+  f.ports.manageArea = areaInteractions(areas, summary);
   return {
     ...f,
-    history,
-    control,
+    manage,
     summary,
-    rules,
     disable: () => {
       developer = "99";
     },
-    exclude: () => {
-      rules.allowedIds = [];
-    },
   };
 }
-
-it("未授权的管理位置可按 ID 管理本服，私密分页复核身份，排除和移除遵循上级", async () => {
+it("旧版管理入口和目录按钮只能提示更新，不写授权或发布消息", async () => {
   const f = manageFixture();
   const route = f.router();
-  const last = () => JSON.stringify(f.replies().at(-1)?.body);
   await route(command("601"));
-  expect(f.requests).toHaveLength(0);
   await route(command("602", "面板"));
-  expect(last()).toContain("试桌会馆");
-  expect(last()).toContain("**3** 间");
-  expect(last()).not.toMatch(/允许当前|排除当前|移除本级记录/);
-  await route(f.control("603", "区域列表"));
-  expect(last()).toContain("尚未设置");
-  const elsewhere = { channel_id: "88", channel: { id: "88", type: 0 } };
-  const allow = { ...region("604", "全论坛开启", "31"), ...elsewhere };
-  await Promise.all([route(allow), route(allow)]);
-  expect(last()).toContain("下属帖子继承授权");
-  expect(last()).toContain("未排除的帖子");
-  await route(command("605"));
-  expect(f.publicCalls()).toHaveLength(1);
-  await route({ ...region("606", "排除"), ...elsewhere });
-  await route(command("607", "我的房间", false));
-  await f.router()(command("608"));
-  expect(f.requests.map((r) => r.op)).toEqual(["publish"]);
-  expect(f.publicCalls()).toHaveLength(1);
-  await route({ ...region("609", "移除"), ...elsewhere });
-  expect(last()).toContain("单独排除");
-  expect(last()).toContain("<#31>");
-  await route({ ...region("610", "查询"), ...elsewhere });
-  expect(last()).toContain("论坛帖子");
-  expect(f.history).toEqual([
-    "51/20/88//forum/31",
-    "51/20/88//exclude/30",
-    "51/20/88//remove/30",
-    "51/20/88//read/30",
-  ]);
-  expect(f.calls.filter((c) => record(c.body) && c.body.type === 6).map((c) => c.path)).toEqual([
-    "/interactions/603/case-603/callback",
-  ]);
-  expect(f.replies().at(-1)?.body).toMatchObject({ allowed_mentions: { parse: [] } });
-  expect(f.summary).toHaveBeenCalledTimes(1);
+  await route(
+    click(
+      "603",
+      { component_type: 2, custom_id: "og:area:2:list:0" },
+      row({ type: 2, custom_id: "og:area:2:list:0" }),
+    ),
+  );
+  for (const [i, name] of ["全论坛开启", "排除", "移除", "授权", "查询", "列表"].entries()) {
+    await route(region(String(604 + i), name));
+  }
+  expect(f.manage).not.toHaveBeenCalled();
+  expect(f.lookups()).toEqual([]);
+  expect(f.calls).toHaveLength(9);
+  for (const c of f.calls) expect(c.body).toMatchObject({ type: 4, data: { flags: 64 } });
+  expect(f.summary).not.toHaveBeenCalled();
+  expect(f.requests).toEqual([]);
+  expect(f.publicCalls()).toEqual([]);
 });
 
-it("区域命令只接受字符串 ID，异服、不完整父级或无权时不写入，列表不解析其他页", async () => {
+it("私密桌游概况仅读取运行状态，不触发旧目录", async () => {
   const f = manageFixture();
-  const route = f.router();
-  const large = "1234567890123456789";
-  f.reads.set(`/channels/${large}`, { type: 0, id: large, guild_id: guild, name: "中华棋馆" });
-  await route({ ...region("650", "授权", large), channel: { id: room, type: 2 } });
-  expect(f.history).toEqual([`51/20/30//allow/${large}`]);
-  f.reads.set("/channels/71", {
-    id: "71",
-    guild_id: "99",
-    type: 11,
-    parent_id: "98",
-    name: "异服",
-  });
-  f.reads.set("/channels/72", {
-    id: "72",
-    guild_id: guild,
-    type: 11,
-    parent_id: "97",
-    name: "无上级",
-  });
-  await route(region("651", "授权", "71"));
-  await route(region("652", "授权", "72"));
-  expect(f.lookups()).not.toContain("/channels/98");
-  const count = f.lookups().length;
-  await route(region("653", "授权", Number(large)));
-  await route(region("654", "授权", "abc"));
-  expect(f.lookups()).toHaveLength(count);
-  f.rules.allowedIds.push("30", "31", "33", "34", "35", "36");
-  await route(region("655", "列表"));
-  expect(f.lookups()).not.toContain("/channels/36");
-  expect(f.lookups().filter((x) => x === "/channels/31")).toHaveLength(1);
-  await route(f.control("656", "下一页"));
-  expect(f.lookups()).toContain("/channels/36");
-  f.disable();
-  const lookups = f.lookups().length;
-  await route(region("657", "移除", large));
-  expect(f.lookups()).toHaveLength(lookups);
-  expect(f.history).toHaveLength(1);
+  await f.router()(overview("650"));
+  const last = JSON.stringify(f.replies().at(-1)?.body);
+  expect(last).toContain("试桌会馆");
+  expect(last).toContain("**3** 间");
+  expect(last).not.toContain("区域列表");
+  expect(f.replies().at(-1)?.body).toMatchObject({ allowed_mentions: { parse: [] } });
+  expect(f.manage).not.toHaveBeenCalled();
+  expect(f.summary).toHaveBeenCalledTimes(1);
 });
 
 it("管理按钮拒绝他人、公开转贴、跨区域及开发者资格失效，默认管理员位无效", async () => {
   const f = manageFixture();
   const route = f.router();
-  await route(command("610", "面板"));
-  const allow = f.control("611", "区域列表");
+  const allow = overview("611");
   await route({ ...allow, member: { user: { id: "77" }, roles: ["60"], permissions: "8" } });
   await route({ ...allow, id: "612", message: { ...allow.message, flags: 0 } });
   await route({ ...allow, id: "613", channel_id: "33", channel: { ...base.channel, id: "33" } });
   expect(f.calls.some((c) => record(c.body) && c.body.type === 6)).toBe(false);
+  await route(overview("610"));
   f.disable();
   await route({ ...allow, id: "614" });
-  await route({ ...command("615", "面板"), member: { ...base.member, permissions: "8" } });
-  expect(f.history).toEqual([]);
+  await route({ ...overview("615"), member: { ...base.member, permissions: "8" } });
+  expect(f.manage).not.toHaveBeenCalled();
   expect(f.summary).toHaveBeenCalledTimes(1);
   expect(f.requests).toHaveLength(0);
   expect(f.publicCalls()).toHaveLength(0);
@@ -940,22 +888,20 @@ it("管理按钮拒绝他人、公开转贴、跨区域及开发者资格失效�
 
 it("管理存储未接和写入异常均关闭入口，不向游戏服务透传，聚合中被排除则不发面板", async () => {
   const f = manageFixture();
-  const route = f.router();
-  await route(command("620", "面板"));
-  await route(region("621", "授权"));
+  f.ports.recruitAllowed = () => true;
   f.ports.game.request = async () => {
-    f.exclude();
-    return {};
+    f.ports.recruitAllowed = () => false;
+    return { status: "ok", games: ["x1"] };
   };
-  await route(command("622"));
+  expect(await f.publish("622")).toContain("请确认");
   expect(f.publicCalls()).toHaveLength(0);
   const h = fixture();
-  await h.router()(command("623", "面板"));
+  await h.router()(overview("623"));
   expect(h.requests).toHaveLength(0);
   h.ports.manageArea = () => {
     throw Error("内部路径");
   };
-  await h.router()(command("624", "面板"));
+  await h.router()(overview("624"));
   expect(JSON.stringify(h.replies())).not.toContain("内部路径");
   expect(h.requests).toHaveLength(0);
   expect(h.publicCalls()).toHaveLength(0);
@@ -1154,7 +1100,7 @@ it("频道证明缺少父级时补查实际帖子，管理、邀请和加入传�
   f.reads.set("/channels/30", { ...base.channel, guild_id: guild });
   const missing = { id: room, type: 11 };
   const route = f.router();
-  await route({ ...command("820", "面板"), channel: missing, parentId: "88" });
+  await route({ ...overview("820"), channel: missing, parentId: "88" });
   const proof = {
     actorId: player,
     guildId: guild,
@@ -1188,7 +1134,9 @@ it("频道证明类别频道不进入祖先，其他非游戏类型不进入业�
   for (const type of [0, 15, 4, 5, 10, 16, 2]) {
     const management = type === 15;
     await f.router()({
-      ...command(String(830 + type), management ? "面板" : "我的房间", management),
+      ...(management
+        ? overview(String(830 + type))
+        : command(String(830 + type), "我的房间", false)),
       channel: { id: room, type, parent_id: "88" },
     });
   }
@@ -1356,12 +1304,12 @@ function gate() {
   return { release, pending };
 }
 
-it("停机等超时回复后的区域写入真正收尽，只回报一次停止", async () => {
+it("停机等超时回复后的管理操作真正收尽，只回报一次停止", async () => {
   const write = gate();
   const entered = gate();
   const { ws, bot, reports, replies } = await connected((ports) => {
     ports.manageArea = async (req) => {
-      if (req.query.view === "target") {
+      if (req.query.view === "overview") {
         entered.release();
         await write.pending;
       }
@@ -1369,14 +1317,14 @@ it("停机等超时回复后的区域写入真正收尽，只回报一次停止"
     };
   });
   ws.frame(0, ready, "READY", 1);
-  ws.frame(0, command("950", "面板"), "INTERACTION_CREATE", 2);
+  ws.frame(0, command("950", "帮助", false), "INTERACTION_CREATE", 2);
   await vi.advanceTimersByTimeAsync(0);
   const timeout = new AbortController();
   const timer = AbortSignal.timeout;
   vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
     ms === 10000 ? timeout.signal : timer(ms),
   );
-  ws.frame(0, region("951", "授权"), "INTERACTION_CREATE", 3);
+  ws.frame(0, overview("951"), "INTERACTION_CREATE", 3);
   await entered.pending;
   timeout.abort();
   await vi.advanceTimersByTimeAsync(0);
@@ -1394,7 +1342,14 @@ it("停机等超时回复后的区域写入真正收尽，只回报一次停止"
 it("停机收到面板发送回执后等绑定文件同步及关闭，不能在写入前退出", async () => {
   const delivery = gate();
   const entered = gate();
-  const { ws, bot, reports } = await connected(() => {
+  const areas = areaStore(directory, app, guild);
+  await writeFile(
+    join(directory, "10-20.areas.json"),
+    JSON.stringify({ guildId: guild, applicationId: app, allowedIds: [room], excludedIds: [] }),
+  );
+  const { ws, bot, reports, reads, replies } = await connected((ports) => {
+    ports.tableAreas = areas;
+    ports.recruitAllowed = () => true;
     const respond = Response.json;
     vi.spyOn(Response, "json").mockImplementation((data, init) => {
       const r = respond(data, init);
@@ -1410,7 +1365,42 @@ it("停机收到面板发送回执后等绑定文件同步及关闭，不能在�
     });
   });
   ws.frame(0, ready, "READY", 1);
-  ws.frame(0, command("952"), "INTERACTION_CREATE", 2);
+  reads.set("/guilds/20", { id: guild, name: "试服" });
+  reads.set("/channels/30", { ...base.channel, guild_id: guild, name: "讨论" });
+  reads.set("/channels/31", { type: 15, id: "31", guild_id: guild, name: "论坛" });
+  const next = async (n: number, event: object) => {
+    ws.frame(0, event, "INTERACTION_CREATE", n + 1);
+    await vi.waitFor(() => expect(replies()).toHaveLength(n));
+    const body = replies().at(-1)?.body;
+    if (!record(body) || !Array.isArray(body.components)) throw Error("管理菜单不可用");
+    return body.components;
+  };
+  const home = await next(1, {
+    ...command("948"),
+    data: { id: "84", guild_id: guild, type: 1, name: "全服游戏管理" },
+  });
+  const list = await next(2, click("949", { component_type: 2, custom_id: "ma:948:panels" }, home));
+  ws.frame(
+    0,
+    click("950", { component_type: 2, custom_id: "ma:949:locate" }, list),
+    "INTERACTION_CREATE",
+    4,
+  );
+  await vi.advanceTimersByTimeAsync(5);
+  const panel = await next(3, {
+    ...click("951", {}, list),
+    type: 5,
+    data: {
+      custom_id: "ma:949:locate",
+      components: [{ type: 1, components: [{ type: 4, custom_id: "text", value: room }] }],
+    },
+  });
+  ws.frame(
+    0,
+    click("952", { component_type: 2, custom_id: "ma:951:publish" }, panel),
+    "INTERACTION_CREATE",
+    6,
+  );
   await entered.pending;
   const stopped = bot.stop();
   await vi.advanceTimersByTimeAsync(1);
@@ -1506,7 +1496,7 @@ it("停机时连接已关闭但实际操作未结束，超时后仍拒绝正常�
     };
   });
   ws.frame(0, ready, "READY", 1);
-  ws.frame(0, command("956", "面板"), "INTERACTION_CREATE", 2);
+  ws.frame(0, overview("956"), "INTERACTION_CREATE", 2);
   await entered.pending;
   const failed = expect(bot.stop()).rejects.toThrow("无法确认");
   await vi.advanceTimersByTimeAsync(15000);
@@ -1551,9 +1541,9 @@ it("常驻横幅首次发布和原位刷新只保留一个固定 PNG，个人菜
     requests.push(new Request(url, init));
     return f.send(url, init);
   };
-  await f.router(capture)(command("960"));
+  await f.publish("960", capture);
   const again = f.router(capture);
-  await again(command("961"));
+  await f.publish("961", capture);
   await again(command("962", "面板", false));
   await again(command("963", "邀请", false));
   const messages = requests.filter((req) => req.url.includes("/channels/"));
@@ -1579,7 +1569,7 @@ it("常驻横幅首次发布和原位刷新只保留一个固定 PNG，个人菜
     });
   }
   const privateCalls = requests.filter((req) => !messages.includes(req));
-  expect(privateCalls).toHaveLength(8);
+  expect(privateCalls).toHaveLength(4);
   for (const req of privateCalls) {
     expect(req.headers.get("content-type")).toBe("application/json");
     expect(await req.text()).not.toMatch(/attachment|panel-banner|everyone/);
@@ -1588,7 +1578,7 @@ it("常驻横幅首次发布和原位刷新只保留一个固定 PNG，个人菜
 
 it("常驻横幅无注入保持原文，渲染器自行指定的附件和外链都拒绝", async () => {
   const f = fixture();
-  await f.router()(command("970"));
+  await f.publish("970");
   expect(f.publicCalls()[0]?.body).toEqual({
     content: "游戏大厅",
     components: games,
@@ -1599,7 +1589,7 @@ it("常驻横幅无注入保持原文，渲染器自行指定的附件和外链�
   f.ports.banner = pixel;
   for (const url of ["attachment://panel-banner.png", "https://example.invalid/untrusted.png"]) {
     f.ports.render = () => ({ embeds: [{ image: { url } }] });
-    await f.router()(command("971"));
+    await expect(f.publish("971")).rejects.toThrow();
   }
   expect(f.publicCalls()).toHaveLength(1);
 });
@@ -1608,11 +1598,11 @@ it("常驻横幅内容或大小不合格时不占用位置，修正后仍可正�
   const f = fixture();
   for (const banner of [Buffer.from("not-png"), Buffer.concat([pixel], 5_000_000)]) {
     f.ports.banner = banner;
-    await f.router()(command("980"));
+    await expect(f.publish("980")).rejects.toThrow();
   }
   expect(f.publicCalls()).toHaveLength(0);
   f.ports.banner = pixel;
-  await f.router()(command("981"));
+  await f.publish("981");
   expect(f.publicCalls().map((c) => c.method)).toEqual(["POST"]);
 });
 
@@ -1708,13 +1698,8 @@ it("两张常驻面板中旧帖已删除时只刷新仍在的原帖，保留两�
   await expect(refresh()).rejects.toThrow("已拒绝");
 });
 
-it("旧文字子区面板刷新时使用已经查到的父级恢复继承，不给论坛隐式开放", async () => {
+it("文字频道与论坛的普通授权均不向子区隐式开放，未开放区域不刷新面板", async () => {
   const signal = new AbortController().signal;
-  let inherited = false;
-  const classifyText = vi.fn(async () => {
-    inherited = true;
-    return { guildId: guild, allowedIds: [], excludedIds: [], textIds: ["31"] };
-  });
   const ports = {
     ...fixture().ports,
     ...createFriendCards(["x1"], "https://game.example.com"),
@@ -1724,7 +1709,6 @@ it("旧文字子区面板刷新时使用已经查到的父级恢复继承，不�
         throw Error("无效消息不读房间");
       },
     },
-    classifyText,
   };
   await writeFile(join(directory, "10-20-30.panel"), "90\n");
   const parent = { id: "31", guild_id: guild, type: 15, name: "父级" };
@@ -1735,14 +1719,12 @@ it("旧文字子区面板刷新时使用已经查到的父级恢复继承，不�
     if (path === "/channels/30/messages/90") return { author: { id: "99" } };
     throw Error("未预期请求");
   });
-  const run = () => refreshPublished(ports, () => inherited, rest, signal);
+  const run = () => refreshPublished(ports, (id) => id === "31", rest, signal);
   expect(await run()).toBe(0);
-  expect(classifyText).not.toHaveBeenCalled();
   parent.type = 0;
   expect(await run()).toBe(0);
-  expect(classifyText).toHaveBeenCalledWith(parent, "31");
-  expect(rest).toHaveBeenCalledTimes(5);
-  expect(rest).toHaveBeenLastCalledWith("GET", "/channels/30/messages/90");
+  expect(rest).toHaveBeenCalledTimes(4);
+  expect(rest).toHaveBeenLastCalledWith("GET", "/channels/31");
 });
 it("部署只给同服同应用的原常驻消息换横幅，未授权、他人和失效绑定不补发", async () => {
   const state = { status: "ok", online: 3, waiting: 1, playing: 1 } as const;

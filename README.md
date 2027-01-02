@@ -56,7 +56,9 @@ node deploy/selfhost/manage.mjs up
 node deploy/selfhost/manage.mjs status
 ```
 
-论坛帖子和普通子区的创建者可用 `/游戏设置` 管理本区。管理组可用 `/游戏管理` [设置区域和发布桌游常驻面板](docs/DISCORD.md#4-授权区域和发布面板)。游戏配置、密钥和备份不进入源码。部署修改版时，把 `sourceUrl` 指向你自己的完整对应源码，使用 `{revision}` 固定运行版本。
+帖主和子区创建者用 `/游戏设置` 选择游戏。管理组用 `/游戏管理 设置` 指定频道或论坛，用 `/全服游戏管理` 管理全服限制和桌游常驻面板。详见[区域管理说明](docs/DISCORD.md#4-授权区域和发布面板)。
+
+游戏配置、密钥和备份不进入源码。部署修改版时，把 `sourceUrl` 指向你自己的完整对应源码，使用 `{revision}` 固定运行版本。
 
 [配置字段](docs/CONFIG.md) · [数据库、备份与恢复](docs/DATABASE.md) · [更新和回滚](docs/OPERATIONS.md) · [主线保护](docs/GITHUB.md) · [发布流程](docs/RELEASE.md)
 

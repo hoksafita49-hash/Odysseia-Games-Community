@@ -1,7 +1,13 @@
 import { isId } from "./config.js";
 import { BotConfigurationError, type Rest, record } from "./discord-rest.js";
 import type { Intent } from "./live-types.js";
-import { adminControls, mysteryCommand, settingsCommand } from "./mystery/commands.js";
+import {
+  adminControls,
+  areaManagement,
+  globalCommand,
+  mysteryCommand,
+  settingsCommand,
+} from "./mystery/commands.js";
 
 const definitions = [
   {
@@ -198,22 +204,24 @@ async function syncCommands(
       ? item.id
       : undefined;
   }
-  const plan = definitions.map(({ name, description, actions }) => {
+  const plan = definitions.map(({ name, description: oldDescription, actions }) => {
     const original = actions.map(([sub, text]) => ({ type: 1, name: sub, description: text }));
-    const admin = name === "游戏管理";
+    const admin = name === areaManagement.name;
+    const description = admin ? areaManagement.description : oldDescription;
     const previous = admin ? [...original, areaGroup(false)] : original;
     const legacy = admin
       ? [...original, areaGroup(true)]
       : [...original, ...posts.map(([sub, text]) => ({ type: 1, name: sub, description: text }))];
-    const options = admin ? [] : original;
+    const options = admin ? areaManagement.options : original;
     const matches = all.filter((item) => item.name === name || (!admin && item.name === "游戏"));
     const current = matches[0];
     const rename = current?.name === "游戏";
     const active = rename ? "游戏" : name;
     const id = owned(current, active);
     const compatible =
-      current?.description === description &&
-      ((admin && sameOptions(current.options, [...legacy, ...adminControls])) ||
+      current?.description === oldDescription &&
+      ((admin && sameOptions(current.options, [])) ||
+        (admin && sameOptions(current.options, [...legacy, ...adminControls])) ||
         sameOptions(current.options, previous) ||
         sameOptions(current.options, legacy) ||
         (admin &&
@@ -228,14 +236,20 @@ async function syncCommands(
         !id ||
         all.some((c) => c !== current && c.id === id) ||
         typeof current.description !== "string" ||
-        ((rename || admin) && current.description !== description) ||
-        (upgrade && !compatible && !(admin && sameOptions(current.options, original))))
+        (rename && current.description !== description) ||
+        (admin && !upgrade && current.description !== description) ||
+        (upgrade &&
+          !compatible &&
+          !(
+            admin &&
+            current.description === oldDescription &&
+            sameOptions(current.options, original)
+          )))
     )
       throw conflict();
     const changed =
       !current ||
-      current.description !== description ||
-      (upgrade && !(mode === "startup" && compatible));
+      ((current.description !== description || upgrade) && !(mode === "startup" && compatible));
     if (changed && mode !== "register") throw conflict();
     return {
       name: mode === "startup" ? active : name,
@@ -247,7 +261,7 @@ async function syncCommands(
       rename,
     };
   });
-  const extras = [mysteryCommand, settingsCommand].flatMap(
+  const extras = [mysteryCommand, settingsCommand, globalCommand].flatMap(
     ({ name, description, options: previous }) => {
       const settings = name === settingsCommand.name;
       const options = settings ? [] : previous;
@@ -289,7 +303,13 @@ async function syncCommands(
         ? await rest(
             "PATCH",
             `${path}/${id}`,
-            upgrade ? { ...(rename ? { name } : {}), options } : { description },
+            upgrade
+              ? {
+                  ...(rename ? { name } : {}),
+                  ...(name === areaManagement.name ? { description } : {}),
+                  options,
+                }
+              : { description },
           )
         : await rest("POST", path, { type: 1, name, description, options });
       actual = owned(response, name);
@@ -305,9 +325,35 @@ async function syncCommands(
     if (!actual || [...ids.values()].includes(actual)) throw conflict();
     ids.set(name, actual);
   }
-  if (mode === "register" && [...plan, ...extras].some((item) => item.id && item.upgrade)) {
+  if (
+    mode === "register" &&
+    [...plan, ...extras].some((item) => item.id) &&
+    [...plan, ...extras].some((item) => item.changed)
+  ) {
     const verified = await syncCommands(rest, app, guild, "verify");
     for (const [name, id] of ids) if (verified.get(name) !== id) throw conflict();
   }
   return ids;
+}
+
+// 在线升级时新指令晚于 Gateway 启动。仅在首次收到缺失的全服入口时向 Discord 回读，保留已核定的旧编号。
+export async function ensureManagementId(
+  rest: Rest,
+  app: string,
+  guild: string,
+  ids: ReadonlyMap<string, string>,
+  data: Record<string, unknown>,
+): Promise<ReadonlyMap<string, string>> {
+  if (
+    data.type !== 1 ||
+    data.name !== globalCommand.name ||
+    data.guild_id !== guild ||
+    !isId(data.id) ||
+    ids.has(globalCommand.name)
+  )
+    return ids;
+  const current = await guildCommands(rest, app, guild, false);
+  if (current.get(globalCommand.name) !== data.id) return ids;
+  for (const [name, id] of ids) if (current.get(name) !== id) return ids;
+  return current;
 }

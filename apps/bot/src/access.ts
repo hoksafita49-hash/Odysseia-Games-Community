@@ -124,25 +124,22 @@ export function authorizedIds(areas: AreaRules) {
   ];
 }
 export function areaAllowed(areas: AreaRules, path: readonly string[]) {
-  const [id, parent] = path;
+  const [id] = path;
   if (!id || path.some((x) => areas.excludedIds.includes(x))) return false;
-  return (
-    areas.allowedIds.includes(id) ||
-    areas.textIds?.includes(id) === true ||
-    areas.forumIds?.includes(id) === true ||
-    (!!parent &&
-      (areas.ownerIds?.includes(id) === true ||
-        areas.textIds?.includes(parent) === true ||
-        areas.forumIds?.includes(parent) === true))
-  );
+  return (!areas.ownerIds?.includes(id) || !!path[1]) && authorizedIds(areas).includes(id);
 }
 export function accessArea(areas: AreaRules, channelId: string, parentId?: string) {
   const path = parentId ? [channelId, parentId] : [channelId];
+  const excludedId = path
+    .slice()
+    .reverse()
+    .find((id) => areas.excludedIds.includes(id));
   return {
     guildId: areas.guildId,
     channelId,
     ...(parentId ? { parentId } : {}),
-    excluded: path.some((id) => areas.excludedIds.includes(id)),
+    excluded: !!excludedId,
+    ...(excludedId ? { excludedId } : {}),
     tableAllowed: areaAllowed(areas, path),
   };
 }

@@ -1,5 +1,3 @@
-import type { AreaRules } from "./access.js";
-import type { AreaOperation } from "./area-directory.js";
 import type { Rest } from "./discord-rest.js";
 export type GameCode = "x1" | "d1" | "m1" | "m2" | "fuse" | "fog" | "fh5" | "fh8";
 export type RoomFeature =
@@ -120,10 +118,7 @@ export type Authorization = Entry & {
 };
 
 // 当前位置始终取自原交互。授权目标只能来自原生区域指令，按钮只负责本人翻页。
-export type AreaQuery =
-  | { view: "overview" }
-  | { view: "list"; page: number }
-  | { view: "target"; action: AreaOperation; id: string };
+export type AreaQuery = { view: "overview" };
 export type AreaRequest = Authorization & {
   op: "admin";
   query: AreaQuery;
@@ -165,7 +160,6 @@ export type BotPorts<Result> = {
   enabledGames: readonly GameCode[];
   entryRevision?: () => string | null;
   authorize: (entry: Authorization) => boolean | Promise<boolean>;
-  classifyText?: (parent: unknown, id: string) => Promise<AreaRules>;
   postArea?: (
     entry: Authorization,
     action: "status" | "open" | "close" | "denied",

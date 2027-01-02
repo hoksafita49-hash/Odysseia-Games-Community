@@ -28,7 +28,7 @@ const proof = {
   ancestorIds: ["502", "501"],
   canView: true,
 };
-const areas = { guildId: "101", allowedIds: [], textIds: ["502"], excludedIds: [] };
+const areas = { guildId: "101", allowedIds: ["503"], textIds: ["502"], excludedIds: [] };
 const request = {
   guildId: "101",
   channelId: "503",
@@ -241,14 +241,17 @@ it("拒绝其他服务器的身份组、授权区域或成员访问证明", asyn
     expect(authorize({ ...request, proof: evidence } as AccessInput)).toBe(false);
 });
 
-it("允许父级、仅允许单帖和多层排除，拒绝空名单和无法确认的父级", async () => {
+it("普通父级授权不下传，允许单帖和多层排除，拒绝空名单和无法确认的父级", async () => {
   const { authorize } = await fixture();
   const check = (allowedIds: string[], excludedIds: string[] = []) =>
     authorize({ ...request, areas: { guildId: areas.guildId, allowedIds, excludedIds } });
   expect(check(["502"])).toBe(false);
   expect(check(["501"])).toBe(false);
   expect(authorize(request)).toBe(true);
-  expect(authorize({ ...request, areas: { ...areas, textIds: [], forumIds: ["502"] } })).toBe(true);
+  expect(authorize({ ...request, areas: { ...areas, allowedIds: [] } })).toBe(false);
+  expect(
+    authorize({ ...request, areas: { ...areas, allowedIds: [], textIds: [], forumIds: ["502"] } }),
+  ).toBe(false);
   expect(check(["503"])).toBe(true);
   expect(check(["504"])).toBe(false);
   expect(check([])).toBe(false);

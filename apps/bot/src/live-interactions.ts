@@ -1,11 +1,10 @@
 import { notice } from "./appearance.js";
-import { regionCommand } from "./area-interactions.js";
 import { areaAction } from "./area-panel.js";
 import { sourceLine } from "./cards.js";
 import { isId } from "./config.js";
 import { deliverBatch, directArea, directInvite, directSwitch } from "./delivery.js";
 import { type Rest, record } from "./discord-rest.js";
-import { postCommand, slash } from "./guild-commands.js";
+import { ensureManagementId, postCommand, slash } from "./guild-commands.js";
 import { createReplayGuard } from "./interactions.js";
 import { invitationCleanup } from "./invitation-cleanup.js";
 import type { Authorization, BotPorts, ComponentData, Intent, Message } from "./live-types.js";
@@ -218,6 +217,7 @@ export function liveInteractions<Result>(
   track?: (task: Promise<unknown>) => void,
 ) {
   const { applicationId: app, guildId: guild } = ports;
+  let commandIds = ids;
   const guard = createReplayGuard();
   const panels = panelBinding(ports.panelDirectory, app, guild, rest, ports.banner);
   const offers = recruitment(ports, rest, stop, track);
@@ -286,6 +286,14 @@ export function liveInteractions<Result>(
       token === ".."
     )
       return;
+    if (
+      event.type === 2 &&
+      data.name === "全服游戏管理" &&
+      data.guild_id === guild &&
+      !commandIds.has(data.name)
+    ) {
+      commandIds = await ensureManagementId(rest, app, guild, commandIds, data);
+    }
     // 其他指令（包括公告）不截取、不应答。禁止全局同名指令和私信冒充服内入口。
     if (
       !direct &&
@@ -296,7 +304,7 @@ export function liveInteractions<Result>(
         parseMystery(data) &&
         data.guild_id === guild &&
         isId(data.id) &&
-        ids.get(data.name) === data.id) ||
+        commandIds.get(data.name) === data.id) ||
         ((event.type === 3 || event.type === 5) &&
           typeof data.custom_id === "string" &&
           /^(ms|mr|mn|ma):/.test(data.custom_id)))
@@ -304,9 +312,34 @@ export function liveInteractions<Result>(
       await mini({ id, token, actor, channel, member, event, data });
       return;
     }
+    // 旧管理指令及旧目录控件不再具有写入路径。常驻玩家面板继续使用原绑定。
+    if (
+      (event.type === 2 &&
+        (data.name === "游戏管理" || data.name === "全服游戏管理" || data.name === "游戏设置")) ||
+      (event.type === 3 &&
+        typeof data.custom_id === "string" &&
+        data.custom_id.startsWith("og:area:") &&
+        data.custom_id !== "og:area:2:overview")
+    ) {
+      if (
+        event.type === 2 &&
+        (data.guild_id !== guild || !isId(data.id) || commandIds.get(String(data.name)) !== data.id)
+      )
+        return;
+      await rest("POST", "/interactions/" + id + "/" + token + "/callback", {
+        type: 4,
+        data: {
+          flags: 64,
+          content:
+            data.name === "游戏管理"
+              ? "请填写有效的区域 ID，重新使用 /游戏管理。"
+              : "此入口已更新，请重新打开管理指令。",
+        },
+      });
+      return;
+    }
     let intent: Intent | undefined;
     let post: ReturnType<typeof postCommand>;
-    let region: ReturnType<typeof regionCommand>;
     let change: ReturnType<typeof areaAction>;
     let card: ReturnType<typeof cardAction>;
     let editingTeam = false;
@@ -323,8 +356,7 @@ export function liveInteractions<Result>(
       )
         return;
       post = postCommand(data, ids);
-      region = regionCommand(data);
-      intent = region ? { op: "admin" } : slash(data, ids);
+      intent = slash(data, ids);
     } else if (event.type === 3 && record(event.message)) {
       const input = component(data, event.message, actor);
       if (input) {
@@ -432,14 +464,6 @@ export function liveInteractions<Result>(
           : {};
     }
     const handle = async (): Promise<Message> => {
-      if (
-        !intent &&
-        event.type === 2 &&
-        data.name === "游戏管理" &&
-        Array.isArray(data.options) &&
-        data.options[0]?.name === "区域"
-      )
-        return notice("invalid", "请输入目标的数字 ID。请勿粘贴频道链接或名称。");
       if (post) {
         const roles = member?.roles;
         if (
@@ -532,19 +556,12 @@ export function liveInteractions<Result>(
         if ((await ports.authorize(auth)) !== true) return notice("denied", denied);
       }
       if (signal.aborted || ports.allowsGuild(guild) !== true) return notice("denied", denied);
-      const query = region ?? change;
-      const key =
-        query?.view === "target"
-          ? `${query.action}:${query.id}`
-          : query?.view === "list"
-            ? `list:${query.page}`
-            : undefined;
       const subject = direct?.card.inviteRef ?? card?.selected ?? intent.targetId;
       if (
         !editingTeam &&
         !editingDirect &&
         !guard.click(
-          `${actor}:${channel}:${op}:${key ?? card?.op ?? intent.teamId ?? intent.game ?? intent.preview ?? ""}:${subject ?? ""}`,
+          `${actor}:${channel}:${op}:${card?.op ?? intent.teamId ?? intent.game ?? intent.preview ?? ""}:${subject ?? ""}`,
           performance.now(),
         )
       )
@@ -644,7 +661,7 @@ export function liveInteractions<Result>(
       if (op === "admin") {
         if (!ports.manageArea) return notice("failed", "区域管理暂不可用，请稍后再试。");
         const result = await ports.manageArea(
-          { ...auth, op, query: query ?? { view: "overview" }, interactionId: id },
+          { ...auth, op, query: change ?? { view: "overview" }, interactionId: id },
           signal,
           rest,
         );
@@ -926,9 +943,7 @@ export function liveInteractions<Result>(
             ? "无法确认发送结果，请先核对当前位置。不会自动重发或改用私信。"
             : intent?.op === "admin"
               ? "暂时无法确认区域设置，请重新打开管理面板核对。"
-              : event.type === 2 && data.name === "游戏管理"
-                ? "无法确认面板状态，请核对原消息及频道权限后重试。"
-                : unavailable,
+              : unavailable,
       ),
     );
     if (stop.aborted) return;

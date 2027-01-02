@@ -334,8 +334,7 @@ export function createCards(released: readonly Game[], origin?: string) {
         "🛠️  本服游戏管理",
         [
           "面板操作仅适用于本服获准区域。",
-          actions.includes("publish") &&
-            "在目标帖子使用 `/游戏管理` →「当前区域」→「面板管理」发布或刷新常驻面板。",
+          actions.includes("publish") && "使用 `/全服游戏管理` →「常驻面板」发布或刷新常驻面板。",
           state,
         ]
           .filter(Boolean)

@@ -37,7 +37,7 @@ function setup(isolated?: "fh5" | "fh8") {
   const state = {
     rules: {
       guildId: "20",
-      allowedIds: ["32", "33", "35"],
+      allowedIds: ["31", "32", "33", "35"],
       textIds: ["30"],
       excludedIds: ["34"],
     } as AreaRules,
@@ -45,6 +45,7 @@ function setup(isolated?: "fh5" | "fh8") {
     targetRole: true,
     threadMember: true,
     visible: true,
+    blockChess: false,
     dm: true,
     fail: false,
     expire: false,
@@ -105,7 +106,9 @@ function setup(isolated?: "fh5" | "fh8") {
     panelDirectory: resolve("memory"),
     allowsGuild,
     authorize: (entry) => authorize({ ...entry, areas: state.rules }),
-    recruitAllowed: (id, parent) => areaAllowed(state.rules, parent ? [id, parent] : [id]),
+    recruitAllowed: (id, parent, game) =>
+      !(state.blockChess && game === "x1") &&
+      areaAllowed(state.rules, parent ? [id, parent] : [id]),
     entryRevision: () => state.revision,
     game: {
       async request(req) {
@@ -520,4 +523,28 @@ it.each([
   expect(f.calls.filter((c) => c.startsWith("POST") && c !== "POST /users/@me/channels")).toEqual(
     [],
   );
+});
+
+it("已有面板或父频道普通授权不让新子区自动出现在网页，保留父频道入口", async () => {
+  const f = setup();
+  f.state.rules = { guildId: "20", allowedIds: ["30"], excludedIds: [] };
+  expect((await f.bridge.getVisibleAreas("51", signal)).map((a) => a.id)).toEqual(["30"]);
+  expect(await f.bridge.memberProof("51", "31", signal)).toBeUndefined();
+  expect(f.publish).not.toHaveBeenCalled();
+});
+
+it("区域仍有其他桌游时，对已禁止的游戏拒绝网页新招募及邀请，允许撤回原招募", async () => {
+  const f = setup();
+  f.state.blockChess = true;
+  expect(await f.bridge.memberProof("51", "31", signal)).toMatchObject({ id: "31" });
+  const act = (type: string) =>
+    dispatchWeb(f.bridge, "20", "/recruit", { ...envelope, type, recruitVersion: 8 }, signal);
+  expect(await act("recruit")).toEqual({ ok: false });
+  expect(await f.bridge.forwardInvite(invite, signal)).toBe("denied");
+  expect(
+    await dispatchWeb(f.bridge, "20", "/invite", batch(f.expiresAt, "channel"), signal),
+  ).toEqual({ ok: false });
+  f.state.withdrawn = true;
+  expect(await act("withdraw")).toEqual({ ok: true });
+  expect(f.publish).not.toHaveBeenCalled();
 });

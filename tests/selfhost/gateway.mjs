@@ -35,10 +35,13 @@ globalThis.fetch = async (url, opts) => {
   }
   if (url !== route) throw Error();
   if (opts.method === "GET") return Response.json(commands);
-  if (opts.method !== "POST" || !process.argv.includes("--register") || commands.length >= 4)
+  if (opts.method !== "POST" || !process.argv.includes("--register")) throw Error();
+  const body = JSON.parse(opts.body);
+  const expected = ["桌游", "神秘小游戏", "游戏管理", "全服游戏管理", "游戏设置"];
+  if (!expected.includes(body.name) || commands.some((item) => item.name === body.name))
     throw Error();
   const entry = {
-    ...JSON.parse(opts.body),
+    ...body,
     id: id(30 + commands.length),
     application_id: app,
     guild_id: server,

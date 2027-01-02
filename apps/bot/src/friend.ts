@@ -99,7 +99,6 @@ function roomPorts(released: typeof friendGames): BotPorts<FriendResult> {
     origin,
     ...createFriendCards(released, origin),
     authorize: areas.authorize,
-    classifyText: areas.classifyText,
     postArea: postInteractions(areas),
     manageArea: areaInteractions(areas, callRoom),
     game: { request: callRoom },
