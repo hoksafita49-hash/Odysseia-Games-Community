@@ -392,6 +392,19 @@ it("全服与区域设置分离，全部页面不提供代解散招募。区域�
   const denied = await settingsFixture("51", "设置", false, f);
   expect(denied.show()).not.toContain("custom_id");
 });
+it("单处发布回执不明仍可管理其他面板和指定区域发布，原占位保留", async () => {
+  const f = await settingsFixture("53", "全服");
+  const pending = join(dir, "10-20-32.panel");
+  await writeFile(pending, "");
+  const page = await f.use("panels");
+  expect(page).toContain("指定区域发布");
+  expect(page).toContain("<#30>");
+  expect(page).not.toContain("<#32>");
+  expect(await f.use("bound", ["30"])).toContain("/20/30/90");
+  expect(await f.use("update")).toContain("已刷新");
+  expect(await readFile(pending, "utf8")).toBe("");
+  expect([...f.messages.keys()]).toEqual(["90"]);
+});
 it("管理员可查看绑定、刷新原消息，目标仅限本服", async () => {
   const f = await settingsFixture("53", "全服");
   expect(await f.use("panels")).toContain("<#30>");

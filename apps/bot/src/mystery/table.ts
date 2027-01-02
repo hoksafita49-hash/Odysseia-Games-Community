@@ -66,12 +66,17 @@ export function tableControls<Result>(
     return panels.publish(channelId, interactionId, body, allowed);
   };
   async function list() {
-    const prefix = ports.applicationId + "-" + ports.guildId + "-";
+    const prefix = `${ports.applicationId}-${ports.guildId}-`;
     const found: string[] = [];
     for (const f of await readdir(ports.panelDirectory, { withFileTypes: true })) {
       if (!f.isFile() || !f.name.startsWith(prefix) || !f.name.endsWith(".panel")) continue;
       const channel = f.name.slice(prefix.length, -6);
-      if (isId(channel) && (await panels.read?.(channel))) found.push(channel);
+      if (!isId(channel)) continue;
+      try {
+        if (await panels.read?.(channel)) found.push(channel);
+      } catch {
+        // 回执不明的绑定保留原占位以防重发，不影响列出其他面板。
+      }
     }
     return found.sort();
   }
